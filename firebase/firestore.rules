@@ -1,0 +1,121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && userDoc().status == 'active';
+    }
+
+    function role() {
+      return userDoc().role;
+    }
+
+    function isMainAdmin() {
+      return isActiveUser() && role() == 'main_admin';
+    }
+
+    function isCoAdmin() {
+      return isActiveUser() && role() == 'co_admin';
+    }
+
+    function coAdminPerm(permKey) {
+      return isCoAdmin() &&
+        get(/databases/$(database)/documents/roles_permissions/$(request.auth.uid)).data[permKey] == true;
+    }
+
+    // Users collection
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isMainAdmin());
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    // Co-Admin permissions
+    match /roles_permissions/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isMainAdmin());
+      allow write: if isMainAdmin();
+    }
+
+    // User language & personal settings
+    match /user_settings/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Members collection
+    match /members/{memberId} {
+      allow read: if isMainAdmin()
+        || isCoAdmin()
+        || (isActiveUser() && userDoc().memberId == memberId);
+      allow create: if isMainAdmin() || coAdminPerm('canAddMember');
+      allow update: if isMainAdmin()
+        || (coAdminPerm('canEditMember') && request.resource.data.status == resource.data.status)
+        || coAdminPerm('canToggleMemberStatus');
+      allow delete: if false; // Soft-delete via status='inactive' only
+    }
+
+    // Sequential Member Number counter (Cloud Function Admin SDK only)
+    match /counters/{docId} {
+      allow read: if isMainAdmin() || isCoAdmin();
+      allow write: if false;
+    }
+
+    // WhatsApp Consent
+    match /whatsapp_consent/{memberId} {
+      allow read: if isMainAdmin()
+        || isCoAdmin()
+        || (isActiveUser() && userDoc().memberId == memberId);
+      allow write: if isMainAdmin()
+        || coAdminPerm('canAddMember')
+        || coAdminPerm('canEditMember')
+        || (isActiveUser() && userDoc().memberId == memberId);
+    }
+
+    // Events
+    match /events/{eventId} {
+      allow read: if isActiveUser();
+      allow create: if isMainAdmin() || coAdminPerm('canCreateEvent');
+      allow update: if isMainAdmin()
+        || coAdminPerm('canEditEvent')
+        || coAdminPerm('canCancelEvent');
+      allow delete: if false;
+    }
+
+    // Attendance (composite ID: eventId_memberId)
+    match /attendance/{recordId} {
+      allow read: if isMainAdmin()
+        || isCoAdmin()
+        || (isActiveUser() && resource.data.memberId == userDoc().memberId);
+      allow create: if isMainAdmin() || coAdminPerm('canTakeAttendance');
+      allow update: if isMainAdmin()
+        && request.resource.data.editReason is string
+        && request.resource.data.editReason.size() > 0;
+      allow delete: if false;
+    }
+
+    // Reminder logs
+    match /reminder_logs/{logId} {
+      allow read: if isMainAdmin() || coAdminPerm('canPrepareReminders');
+      allow create: if isMainAdmin() || coAdminPerm('canPrepareReminders');
+      allow update, delete: if false;
+    }
+
+    // Immutable Activity Logs
+    match /activity_logs/{logId} {
+      allow read: if isMainAdmin();
+      allow write: if false; // Written exclusively by Cloud Functions
+    }
+
+    // Backup logs
+    match /backup_logs/{logId} {
+      allow read, create: if isMainAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
