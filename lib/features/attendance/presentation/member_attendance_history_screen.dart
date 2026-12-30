@@ -24,10 +24,13 @@ class _MemberAttendanceHistoryViewState
 
   String _statusText(AppLocalizations l10n, AttendanceRecord r) {
     if (r.status == AttendanceStatus.present) {
-      final typeStr = r.attendanceType == AttendanceType.online
-          ? l10n.presentOnline
-          : l10n.presentOffline;
-      return '${l10n.statusPresent} – $typeStr';
+      if (r.attendanceType == AttendanceType.online) {
+        return '${l10n.statusPresent} – ${l10n.presentOnline}';
+      }
+      if (r.attendanceType == AttendanceType.offline) {
+        return '${l10n.statusPresent} – ${l10n.presentOffline}';
+      }
+      return l10n.statusPresent;
     }
     return r.status == AttendanceStatus.leave
         ? l10n.statusLeave
@@ -109,6 +112,9 @@ class _MemberAttendanceHistoryViewState
           return dt.year == now.year && dt.month == now.month;
         }).toList();
 
+        final presentCount = records
+            .where((r) => r.status == AttendanceStatus.present)
+            .length;
         final onlineCount = records
             .where((r) =>
                 r.status == AttendanceStatus.present &&
@@ -119,8 +125,12 @@ class _MemberAttendanceHistoryViewState
                 r.status == AttendanceStatus.present &&
                 r.attendanceType == AttendanceType.offline)
             .length;
-        final presentCount = onlineCount + offlineCount;
-        final missedCount = records.length - presentCount;
+        final absentCount = records
+            .where((r) => r.status == AttendanceStatus.absent)
+            .length;
+        final leaveCount = records
+            .where((r) => r.status == AttendanceStatus.leave)
+            .length;
         final pct = records.isEmpty ? 0.0 : (presentCount / records.length) * 100;
 
         final periodSubtitle = _period == _PeriodFilter.thisYear
@@ -173,18 +183,22 @@ class _MemberAttendanceHistoryViewState
                         children: [
                           _SummaryRow(l10n.events, '${records.length}'),
                           const SizedBox(height: 6),
-                          _SummaryRow(l10n.attendedCount, '$presentCount'),
+                          _SummaryRow(l10n.statusPresent, '$presentCount'),
                           const SizedBox(height: 6),
-                          _SummaryRow(l10n.missedCount, '$missedCount'),
-                          const Divider(height: 14),
-                          Text(
-                            '${l10n.presentOnline}: $onlineCount  •  ${l10n.presentOffline}: $offlineCount',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
+                          _SummaryRow(l10n.statusAbsent, '$absentCount'),
+                          const SizedBox(height: 6),
+                          _SummaryRow(l10n.statusLeave, '$leaveCount'),
+                          if (onlineCount > 0 || offlineCount > 0) ...[
+                            const Divider(height: 14),
+                            Text(
+                              '${l10n.presentOnline}: $onlineCount  •  ${l10n.presentOffline}: $offlineCount',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -338,11 +352,13 @@ class MemberAttendanceHistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
-      body: Column(
-        children: [
-          CurvedMaroonHeader(title: '$memberName • ${l10n.attendance}'),
-          Expanded(child: MemberAttendanceHistoryView(memberId: memberId)),
-        ],
+      body: RoyalBackgroundCanvas(
+        child: Column(
+          children: [
+            CurvedMaroonHeader(title: '$memberName • ${l10n.attendance}'),
+            Expanded(child: MemberAttendanceHistoryView(memberId: memberId)),
+          ],
+        ),
       ),
     );
   }

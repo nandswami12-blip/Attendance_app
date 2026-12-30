@@ -16,6 +16,11 @@ class LanguageTogglePill extends ConsumerWidget {
     final currentLocale = ref.watch(localeControllerProvider);
     final isGujarati = currentLocale.languageCode == 'gu';
 
+    final dark = AppColors.isDark(context);
+    final fg = lightOnDark
+        ? Colors.white
+        : (dark ? AppColors.goldLight : AppColors.primaryMaroon);
+
     return InkWell(
       onTap: () {
         final nextLocale = isGujarati ? const Locale('en') : const Locale('gu');
@@ -27,12 +32,12 @@ class LanguageTogglePill extends ConsumerWidget {
         decoration: BoxDecoration(
           color: lightOnDark
               ? Colors.white.withValues(alpha: 0.18)
-              : AppColors.primaryMaroon.withValues(alpha: 0.08),
+              : fg.withValues(alpha: dark ? 0.14 : 0.08),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: lightOnDark
                 ? Colors.white.withValues(alpha: 0.45)
-                : AppColors.primaryMaroon.withValues(alpha: 0.35),
+                : fg.withValues(alpha: 0.40),
           ),
         ),
         child: Row(
@@ -41,7 +46,7 @@ class LanguageTogglePill extends ConsumerWidget {
             Icon(
               Icons.translate,
               size: 16,
-              color: lightOnDark ? Colors.white : AppColors.primaryMaroon,
+              color: fg,
             ),
             const SizedBox(width: 6),
             Text(
@@ -49,7 +54,7 @@ class LanguageTogglePill extends ConsumerWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: lightOnDark ? Colors.white : AppColors.primaryMaroon,
+                color: fg,
               ),
             ),
           ],

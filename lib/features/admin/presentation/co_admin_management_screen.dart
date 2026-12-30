@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/data_translator.dart';
 import '../../../core/models/app_user.dart';
 import '../../../core/widgets/app_ui.dart';
+import '../../../core/widgets/vibhag_switcher_pill.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../members/data/member_repository.dart';
+import '../../members/domain/member_model.dart';
 
 class CoAdminManagementScreen extends ConsumerStatefulWidget {
   const CoAdminManagementScreen({super.key});
@@ -20,6 +26,21 @@ class _CoAdminManagementScreenState
     extends ConsumerState<CoAdminManagementScreen> {
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  late final Stream<List<Map<String, dynamic>>> _coAdminsStream =
+      resilientRealtimeStream(
+    () => Supabase.instance.client
+        .from('users')
+        .stream(primaryKey: ['id']).eq('role', 'co_admin'),
+    restFallback: () async {
+      final res = await SupabaseConfig.runWithAuthRetry(
+        () => Supabase.instance.client
+            .from('users')
+            .select()
+            .eq('role', 'co_admin'),
+      );
+      return List<Map<String, dynamic>>.from(res as List);
+    },
+  );
 
   @override
   void dispose() {
@@ -27,16 +48,269 @@ class _CoAdminManagementScreenState
     super.dispose();
   }
 
+  Future<void> _showPickMemberSheet(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
+    final isGu = l10n.localeName == 'gu';
+    final activeVibhag = ref.read(activeVibhagProvider);
+    final members = (ref.read(membersStreamProvider).valueOrNull ?? [])
+        .where((m) => m.isActive && m.vibhag == activeVibhag)
+        .toList();
+    String query = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.backgroundWarm,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final filtered = members.where((m) {
+              if (query.isEmpty) return true;
+              final q = query.toLowerCase();
+              return m.fullName.toLowerCase().contains(q) ||
+                  m.mobileNumber.contains(q) ||
+                  '${m.memberNumber}'.contains(q);
+            }).toList();
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.72,
+              maxChildSize: 0.9,
+              builder: (_, scrollCtrl) => Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.goldBorder,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Text(
+                      isGu
+                          ? 'વિભાગ $activeVibhag ના સભ્યમાંથી સહ-એડમિન બનાવો'
+                          : 'Promote Vibhag $activeVibhag Member to Co-Admin',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primaryMaroon,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextField(
+                      onChanged: (v) => setSheetState(() => query = v.trim()),
+                      decoration: InputDecoration(
+                        hintText: isGu
+                            ? 'નામ, નંબર અથવા મોબાઈલ શોધો...'
+                            : 'Search name, number or mobile...',
+                        prefixIcon: const Icon(Icons.search),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              isGu ? 'કોઈ સભ્ય મળ્યા નથી.' : 'No members found.',
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final m = filtered[i];
+                              return RoyalFiligreeCard(
+                                cornerLength: 10,
+                                child: ListTile(
+                                  leading: Container(
+                                    padding: const EdgeInsets.all(1.8),
+                                    decoration: const BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: LinearGradient(
+                                        colors: AppColors.goldMetallicGradient,
+                                      ),
+                                    ),
+                                    child: CircleAvatar(
+                                      backgroundColor: AppColors.primaryMaroon,
+                                      foregroundColor: AppColors.goldLight,
+                                      child: m.displayPhotoUrl != null
+                                          ? ClipOval(
+                                              child: Image.network(
+                                                m.displayPhotoUrl!,
+                                                width: 40,
+                                                height: 40,
+                                                fit: BoxFit.cover,
+                                                alignment: const Alignment(0, -0.78),
+                                                errorBuilder: (_, __, ___) => Text('#${m.memberNumber}'),
+                                              ),
+                                            )
+                                          : Text('#${m.memberNumber}'),
+                                    ),
+                                  ),
+                                  title: TranslatedText(
+                                    m.fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryMaroon,
+                                    ),
+                                  ),
+                                  subtitle: Text(m.mobileNumber),
+                                  trailing: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      minimumSize: const Size(86, 36),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                    onPressed: () async {
+                                      Navigator.of(ctx).pop();
+                                      try {
+                                        await ref
+                                            .read(memberRepositoryProvider)
+                                            .promoteToCoAdmin(memberId: m.id);
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              isGu
+                                                  ? '${m.fullName} સહ-એડમિન બની ગયા!'
+                                                  : '${m.fullName} promoted to Co-Admin!',
+                                            ),
+                                            backgroundColor:
+                                                AppColors.successGreen,
+                                          ),
+                                        );
+                                      } catch (e) {
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text('$e'),
+                                            backgroundColor: AppColors.errorRed,
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: Text(
+                                      isGu ? 'બનાવો' : 'Promote',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _normalizeMobile(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length > 10) return digits.substring(digits.length - 10);
+    return digits;
+  }
+
+  Future<void> _showCoAdminCredentialsDialog(
+    BuildContext context,
+    AppLocalizations l10n, {
+    required String title,
+    required String name,
+    required String mobile,
+    required String email,
+    required String password,
+  }) async {
+    final isGu = l10n.localeName == 'gu';
+    final digits = _normalizeMobile(mobile);
+    final loginDetailsMsg = isGu
+        ? 'જય સ્વામિનારાયણ $name 🙏\n\n'
+            'નંદ કિશોર મંડળ લોયાધામ એપ (Co-Admin) લોગિન વિગત:\n'
+            '📱 મોબાઈલ: $digits\n'
+            '📧 ઈમેઈલ: $email\n'
+            '🔑 પાસવર્ડ: $password\n\n'
+            'લોગિન કર્યા પછી સેટિંગ્સ → પાસવર્ડ બદલો માં જઈને નવો પાસવર્ડ સેટ કરી લેજો.'
+        : 'Jay Swaminarayan $name 🙏\n\n'
+            'Nand Kishor Mandal Loyadham (Co-Admin) Login:\n'
+            '📱 Mobile: $digits\n'
+            '📧 Email: $email\n'
+            '🔑 Password: $password\n\n'
+            'Please change your password in Settings → Change Password after logging in.';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SelectableText(loginDetailsMsg),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: loginDetailsMsg));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(isGu ? 'કોપી થઈ ગયું!' : 'Copied!')),
+              );
+            },
+            icon: const Icon(Icons.copy),
+            label: Text(isGu ? 'કોપી કરો' : 'Copy'),
+          ),
+          if (digits.length >= 10)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.successGreen,
+                minimumSize: const Size(140, 42),
+              ),
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                final waDigits = digits.length == 10 ? '91$digits' : digits;
+                final uri = Uri.parse(
+                  'https://wa.me/$waDigits?text=${Uri.encodeComponent(loginDetailsMsg)}',
+                );
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              },
+              icon: const Icon(Icons.chat),
+              label: Text(isGu ? 'WhatsApp મોકલો' : 'WhatsApp'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showCreateCoAdminDialog(
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    final isGu = l10n.localeName == 'gu';
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
+    String selectedVibhag = ref.read(activeVibhagProvider);
+    bool passwordManuallyEdited = false;
+    bool obscurePass = false;
     bool submitting = false;
+    String? errText;
+
+    Map<String, String>? createdCredentials;
 
     await showDialog<void>(
       context: context,
@@ -62,31 +336,91 @@ class _CoAdminManagementScreenState
                       TextFormField(
                         controller: mobileCtrl,
                         keyboardType: TextInputType.phone,
+                        onChanged: (val) {
+                          if (!passwordManuallyEdited) {
+                            final digits = _normalizeMobile(val);
+                            if (digits.length >= 6) {
+                              passwordCtrl.text =
+                                  digits.substring(digits.length - 6);
+                            }
+                          }
+                        },
                         decoration:
                             InputDecoration(labelText: l10n.mobileNumber),
-                        validator: (v) => (v == null || v.trim().length < 10)
-                            ? l10n.invalidIdentifier
-                            : null,
+                        validator: (v) =>
+                            (v == null || _normalizeMobile(v).length < 10)
+                                ? l10n.invalidIdentifier
+                                : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: emailCtrl,
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(labelText: l10n.emailLabel),
-                        validator: (v) => (v == null || !v.contains('@'))
-                            ? l10n.invalidEmail
-                            : null,
+                        validator: (v) =>
+                            (v == null || !v.contains('@') || !v.contains('.'))
+                                ? l10n.invalidEmail
+                                : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: passwordCtrl,
-                        obscureText: true,
-                        decoration:
-                            InputDecoration(labelText: l10n.passwordLabel),
-                        validator: (v) => (v == null || v.length < 6)
-                            ? l10n.fieldRequired
+                        obscureText: obscurePass,
+                        onChanged: (_) => passwordManuallyEdited = true,
+                        decoration: InputDecoration(
+                          labelText: l10n.passwordLabel,
+                          hintText: isGu
+                              ? 'મોબાઈલના છેલ્લા 6 અંક આપમેળે સેટ થશે'
+                              : 'Auto-filled from mobile last 6 digits',
+                          suffixIcon: IconButton(
+                            onPressed: () => setDialogState(
+                              () => obscurePass = !obscurePass,
+                            ),
+                            icon: Icon(
+                              obscurePass
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                        validator: (v) => (v == null || v.trim().length < 6)
+                            ? (isGu
+                                ? 'ઓછામાં ઓછા 6 અક્ષરો લખો'
+                                : 'Enter at least 6 characters')
                             : null,
                       ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedVibhag,
+                        decoration: InputDecoration(
+                          labelText: isGu ? 'વિભાગ' : 'Vibhag',
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'A',
+                            child: Text(isGu ? 'વિભાગ A' : 'Vibhag A'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'B',
+                            child: Text(isGu ? 'વિભાગ B' : 'Vibhag B'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setDialogState(() => selectedVibhag = v);
+                          }
+                        },
+                      ),
+                      if (errText != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errText!,
+                          style: const TextStyle(
+                            color: AppColors.errorRed,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -102,31 +436,47 @@ class _CoAdminManagementScreenState
                       ? null
                       : () async {
                           if (!formKey.currentState!.validate()) return;
-                          setDialogState(() => submitting = true);
+                          setDialogState(() {
+                            submitting = true;
+                            errText = null;
+                          });
                           try {
-                            await Supabase.instance.client.functions.invoke(
+                            final cleanName = nameCtrl.text.trim();
+                            final cleanMobile =
+                                _normalizeMobile(mobileCtrl.text);
+                            final cleanEmail =
+                                emailCtrl.text.trim().toLowerCase();
+                            final cleanPass = passwordCtrl.text.trim();
+                            final res = await Supabase.instance.client.functions
+                                .invoke(
                               'admin-users',
                               body: {
                                 'action': 'createCoAdminUser',
-                                'name': nameCtrl.text.trim(),
-                                'mobileNumber': mobileCtrl.text.trim(),
-                                'email': emailCtrl.text.trim(),
-                                'password': passwordCtrl.text,
+                                'name': cleanName,
+                                'mobileNumber': cleanMobile,
+                                'email': cleanEmail,
+                                'password': cleanPass,
+                                'vibhag': selectedVibhag,
                               },
                             );
+                            final data = res.data;
+                            if (data is Map && data['error'] != null) {
+                              throw Exception(data['error'].toString());
+                            }
+                            createdCredentials = {
+                              'name': cleanName,
+                              'mobile': cleanMobile,
+                              'email': cleanEmail,
+                              'password': cleanPass,
+                            };
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(l10n.coAdminCreated)),
-                              );
                             }
                           } catch (e) {
-                            setDialogState(() => submitting = false);
-                            if (ctx.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.toString())),
-                              );
-                            }
+                            setDialogState(() {
+                              submitting = false;
+                              errText = e.toString();
+                            });
                           }
                         },
                   style: ElevatedButton.styleFrom(
@@ -149,6 +499,161 @@ class _CoAdminManagementScreenState
         );
       },
     );
+
+    if (createdCredentials != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.coAdminCreated),
+          backgroundColor: AppColors.successGreen,
+        ),
+      );
+      await _showCoAdminCredentialsDialog(
+        context,
+        l10n,
+        title: isGu
+            ? 'સહ-એડમિન એકાઉન્ટ તૈયાર છે ✓'
+            : 'Co-Admin Account Created ✓',
+        name: createdCredentials!['name']!,
+        mobile: createdCredentials!['mobile']!,
+        email: createdCredentials!['email']!,
+        password: createdCredentials!['password']!,
+      );
+    }
+  }
+
+  Future<void> _showSetCoAdminPasswordDialog(
+    BuildContext context,
+    AppLocalizations l10n,
+    String uid,
+    String name,
+    String mobile,
+    String email,
+  ) async {
+    final isGu = l10n.localeName == 'gu';
+    final digits = mobile.replaceAll(RegExp(r'[^0-9]'), '');
+    final defaultPass =
+        digits.length >= 6 ? digits.substring(digits.length - 6) : 'Mandal@123';
+    final passCtrl = TextEditingController(text: defaultPass);
+    final formKey = GlobalKey<FormState>();
+    var isSaving = false;
+    String? errText;
+
+    final savedPass = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            isGu
+                ? 'સહ-એડમિન અસ્થાયી પાસવર્ડ'
+                : 'Set Co-Admin Temp Password',
+          ),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isGu
+                      ? '$name માટે નવો અસ્થાયી પાસવર્ડ સેટ કરો:'
+                      : 'Set a temporary password for $name:',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: passCtrl,
+                  decoration: InputDecoration(
+                    labelText: isGu
+                        ? 'અસ્થાયી પાસવર્ડ (ઓછામાં ઓછા 6 અક્ષરો)'
+                        : 'Temporary Password (min 6 chars)',
+                    prefixIcon: const Icon(Icons.vpn_key_outlined),
+                  ),
+                  validator: (v) => (v == null || v.trim().length < 6)
+                      ? (isGu
+                          ? 'ઓછામાં ઓછા 6 અક્ષરો લખો'
+                          : 'Enter at least 6 characters')
+                      : null,
+                ),
+                if (errText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    errText!,
+                    style: const TextStyle(
+                      color: AppColors.errorRed,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+              child: Text(l10n.cancel),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(minimumSize: const Size(110, 40)),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() {
+                        isSaving = true;
+                        errText = null;
+                      });
+                      try {
+                        final newPass = passCtrl.text.trim();
+                        final res = await Supabase.instance.client.functions
+                            .invoke(
+                          'admin-users',
+                          body: {
+                            'action': 'setUserTempPassword',
+                            'userId': uid,
+                            'newPassword': newPass,
+                          },
+                        );
+                        final data = res.data;
+                        if (data is Map && data['error'] != null) {
+                          throw Exception(data['error'].toString());
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop(newPass);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            isSaving = false;
+                            errText = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(l10n.save),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (savedPass == null || !context.mounted) return;
+
+    await _showCoAdminCredentialsDialog(
+      context,
+      l10n,
+      title: isGu ? 'પાસવર્ડ સેટ થઈ ગયો ✓' : 'Temporary Password Set ✓',
+      name: name,
+      mobile: mobile,
+      email: email,
+      password: savedPass,
+    );
   }
 
   Future<void> _showPermissionsSheet(
@@ -156,6 +661,7 @@ class _CoAdminManagementScreenState
     AppLocalizations l10n,
     String uid,
     String name,
+    String mobile,
     String email,
     bool isActive,
   ) async {
@@ -237,6 +743,9 @@ class _CoAdminManagementScreenState
                                 canTakeAttendance: true,
                                 canViewReports: true,
                                 canPrepareReminders: true,
+                                canViewMemberChats: true,
+                                canReplyToMemberChats: true,
+                                canSendChatBroadcast: true,
                               );
                             }),
                             style: OutlinedButton.styleFrom(
@@ -303,6 +812,24 @@ class _CoAdminManagementScreenState
                       onChanged: (v) => setSheetState(
                           () => perms = perms.copyWith(canPrepareReminders: v)),
                     ),
+                    SwitchListTile(
+                      title: Text(l10n.permViewMemberChats),
+                      value: perms.canViewMemberChats,
+                      onChanged: (v) => setSheetState(
+                          () => perms = perms.copyWith(canViewMemberChats: v)),
+                    ),
+                    SwitchListTile(
+                      title: Text(l10n.permReplyToMemberChats),
+                      value: perms.canReplyToMemberChats,
+                      onChanged: (v) => setSheetState(() =>
+                          perms = perms.copyWith(canReplyToMemberChats: v)),
+                    ),
+                    SwitchListTile(
+                      title: Text(l10n.permSendChatBroadcast),
+                      value: perms.canSendChatBroadcast,
+                      onChanged: (v) => setSheetState(() =>
+                          perms = perms.copyWith(canSendChatBroadcast: v)),
+                    ),
                     const Divider(),
                     SwitchListTile(
                       title: Text(
@@ -352,19 +879,145 @@ class _CoAdminManagementScreenState
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: () async {
-                        if (email.isNotEmpty) {
+                        Navigator.of(ctx).pop();
+                        await _showSetCoAdminPasswordDialog(
+                          context,
+                          l10n,
+                          uid,
+                          name,
+                          mobile,
+                          email,
+                        );
+                      },
+                      icon: const Icon(Icons.vpn_key_outlined),
+                      label: Text(
+                        l10n.localeName == 'gu'
+                            ? 'નવો અસ્થાયી પાસવર્ડ આપો / WhatsApp મોકલો'
+                            : 'Set Temp Password & Send on WhatsApp',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final idToUse =
+                            email.trim().isNotEmpty ? email.trim() : mobile;
+                        if (idToUse.isEmpty) return;
+                        try {
                           await ref
                               .read(authRepositoryProvider)
-                              .sendPasswordResetEmail(email);
+                              .sendPasswordResetForIdentifier(idToUse);
+                          if (ctx.mounted) {
+                            Navigator.of(ctx).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(l10n.resetEmailSent),
+                                backgroundColor: AppColors.successGreen,
+                              ),
+                            );
+                          }
+                        } catch (e) {
                           if (ctx.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(l10n.resetEmailSent)),
+                              SnackBar(
+                                content: Text('$e'),
+                                backgroundColor: AppColors.errorRed,
+                              ),
                             );
                           }
                         }
                       },
                       icon: const Icon(Icons.lock_reset),
                       label: Text(l10n.sendPasswordReset),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.errorRed,
+                        side: const BorderSide(color: AppColors.errorRed),
+                      ),
+                      onPressed: () async {
+                        final isGu = l10n.localeName == 'gu';
+                        final confirm = await showDialog<bool>(
+                          context: ctx,
+                          builder: (dCtx) => AlertDialog(
+                            title: Text(
+                              isGu
+                                  ? 'સહ-એડમિન પદ રદ કરવું?'
+                                  : 'Remove Co-Admin Role?',
+                            ),
+                            content: Text(
+                              isGu
+                                  ? 'શું તમે $name નું સહ-એડમિન પદ રદ કરવા માંગો છો? તેઓ સામાન્ય સભ્ય તરીકે ચાલુ રહેશે અને જૂનો ડેટા સુરક્ષિત રહેશે.'
+                                  : 'Remove Co-Admin access for $name? They will return to normal Member role with all history preserved.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dCtx, false),
+                                child: Text(isGu ? 'રદ કરો' : 'Cancel'),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.pop(dCtx, true),
+                                child: Text(
+                                  isGu ? 'હા, રદ કરો' : 'Remove',
+                                  style: const TextStyle(
+                                    color: AppColors.errorRed,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm != true) return;
+                        try {
+                          try {
+                            await Supabase.instance.client.functions.invoke(
+                              'admin-users',
+                              body: {
+                                'action': 'demoteCoAdminToMember',
+                                'coAdminUid': uid,
+                              },
+                            );
+                          } catch (_) {
+                            await Supabase.instance.client
+                                .from('users')
+                                .update({
+                                  'role': 'member',
+                                  'permissions': <String, dynamic>{},
+                                })
+                                .eq('id', uid);
+                          }
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            setState(() {});
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  isGu
+                                      ? '$name નું સહ-એડમિન પદ રદ કરીને સામાન્ય સભ્ય બનાવ્યા છે ✓'
+                                      : '$name removed from Co-Admin role ✓',
+                                ),
+                                backgroundColor: AppColors.successGreen,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(
+                                content: Text('$e'),
+                                backgroundColor: AppColors.errorRed,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.person_remove_outlined),
+                      label: Text(
+                        l10n.localeName == 'gu'
+                            ? 'સહ-એડમિન પદ રદ કરો (સામાન્ય સભ્ય બનાવો)'
+                            : 'Remove Co-Admin Role',
+                      ),
                     ),
                   ],
                 ),
@@ -399,13 +1052,32 @@ class _CoAdminManagementScreenState
         backgroundColor: AppColors.primaryMaroon,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.person_add),
-        label: Text(l10n.addCoAdmin),
+        label: Text(
+          l10n.localeName == 'gu' ? 'નવો સહ-એડમિન' : 'New Co-Admin',
+        ),
       ),
-      body: Column(
-        children: [
+      body: RoyalBackgroundCanvas(
+        child: Column(
+          children: [
           CurvedMaroonHeader(title: l10n.coAdminManagement),
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Center(child: VibhagSwitcherPill()),
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: () => _showPickMemberSheet(context, l10n),
+              icon: const Icon(Icons.group_add_outlined),
+              label: Text(
+                l10n.localeName == 'gu'
+                    ? 'સભ્યમાંથી પસંદ કરો (WhatsApp જેમ)'
+                    : 'Pick from Member List',
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: TextField(
               controller: _searchCtrl,
               onChanged: (v) => setState(() => _searchQuery = v.trim()),
@@ -426,9 +1098,7 @@ class _CoAdminManagementScreenState
           ),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: Supabase.instance.client
-                  .from('users')
-                  .stream(primaryKey: ['id']).eq('role', 'co_admin'),
+              stream: _coAdminsStream,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -439,7 +1109,12 @@ class _CoAdminManagementScreenState
                     message: 'Error: ${snapshot.error}',
                   );
                 }
-                final allRows = snapshot.data ?? [];
+                final activeVibhag = ref.watch(activeVibhagProvider);
+                final allMembers = ref.watch(membersStreamProvider).valueOrNull ?? [];
+                final allRows = (snapshot.data ?? []).where((r) {
+                  final v = (r['vibhag'] as String? ?? 'A').toUpperCase();
+                  return (v == 'B' ? 'B' : 'A') == activeVibhag;
+                }).toList();
                 final q = _searchQuery.toLowerCase();
                 final rows = q.isEmpty
                     ? allRows
@@ -453,8 +1128,6 @@ class _CoAdminManagementScreenState
                   return EmptyStateView(
                     icon: Icons.admin_panel_settings_outlined,
                     message: l10n.noCoAdminsFound,
-                    actionLabel: l10n.addCoAdmin,
-                    onAction: () => _showCreateCoAdminDialog(context, l10n),
                   );
                 }
 
@@ -472,42 +1145,122 @@ class _CoAdminManagementScreenState
                     itemBuilder: (context, index) {
                       final data = rows[index];
                       final uid = data['id'] as String? ?? '';
+                      final memberId = data['member_id'] as String?;
                       final name = data['name'] as String? ?? '';
                       final email = data['email'] as String? ?? '';
                       final mobile = data['mobile_number'] as String? ?? '';
                       final status = data['status'] as String? ?? 'active';
                       final isActive = status == 'active';
 
-                      return Card(
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: isActive
-                                ? AppColors.primaryMaroon
-                                : AppColors.textSecondary,
-                            foregroundColor: Colors.white,
-                            child:
-                                const Icon(Icons.admin_panel_settings_outlined),
-                          ),
-                          title: Text(
-                            name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text('$mobile • $email'),
-                          trailing: StatusBadge(
-                            label: isActive
-                                ? l10n.statusActive
-                                : l10n.statusInactive,
-                            color: isActive
-                                ? AppColors.successGreen
-                                : AppColors.errorRed,
-                          ),
-                          onTap: () => _showPermissionsSheet(
-                            context,
-                            l10n,
-                            uid,
-                            name,
-                            email,
-                            isActive,
+                      Member? linkedMember;
+                      for (final m in allMembers) {
+                        if ((memberId != null && m.id == memberId) ||
+                            (m.uid != null && m.uid == uid) ||
+                            (mobile.isNotEmpty && m.mobileNumber == mobile)) {
+                          linkedMember = m;
+                          break;
+                        }
+                      }
+                      final photoUrl = linkedMember?.displayChatPhotoUrl;
+
+                      return Animated3DEntrance(
+                        index: index,
+                        child: RoyalFiligreeCard(
+                          glowColor: isActive
+                              ? AppColors.peacockTeal
+                              : AppColors.textSecondary,
+                          cornerLength: 12,
+                          child: ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: AppColors.goldMetallicGradient,
+                                ),
+                              ),
+                              child: CircleAvatar(
+                                radius: 22,
+                                backgroundColor: isActive
+                                    ? AppColors.primaryMaroon
+                                    : AppColors.textSecondary,
+                                foregroundColor: AppColors.goldLight,
+                                child: photoUrl != null
+                                    ? ClipOval(
+                                        child: Image.network(
+                                          photoUrl,
+                                          width: 44,
+                                          height: 44,
+                                          fit: BoxFit.cover,
+                                          alignment: const Alignment(0, -0.78),
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(
+                                            Icons.person_rounded,
+                                            color: AppColors.goldLight,
+                                          ),
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.person_rounded,
+                                        color: AppColors.goldLight,
+                                      ),
+                              ),
+                            ),
+                            title: TranslatedText(
+                              name,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.isDark(context)
+                                    ? AppColors.goldLight
+                                    : AppColors.primaryMaroon,
+                              ),
+                            ),
+                            subtitle: Text('$mobile • $email'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (linkedMember != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Tooltip(
+                                      message: linkedMember.appInstalled
+                                          ? (l10n.localeName == 'gu'
+                                              ? 'ફોનમાં એપ ઇન્સ્ટોલ છે'
+                                              : 'App Installed')
+                                          : (l10n.localeName == 'gu'
+                                              ? 'એપ ઇન્સ્ટોલ નથી'
+                                              : 'App Not Installed'),
+                                      child: Icon(
+                                        linkedMember.appInstalled
+                                            ? Icons.smartphone_rounded
+                                            : Icons.mobile_off_outlined,
+                                        size: 16,
+                                        color: linkedMember.appInstalled
+                                            ? AppColors.successGreen
+                                            : AppColors.textSecondary
+                                                .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                  ),
+                                StatusBadge(
+                                  label: isActive
+                                      ? l10n.statusActive
+                                      : l10n.statusInactive,
+                                  color: isActive
+                                      ? AppColors.successGreen
+                                      : AppColors.errorRed,
+                                ),
+                              ],
+                            ),
+                            onTap: () => _showPermissionsSheet(
+                              context,
+                              l10n,
+                              uid,
+                              name,
+                              mobile,
+                              email,
+                              isActive,
+                            ),
                           ),
                         ),
                       );
@@ -518,6 +1271,7 @@ class _CoAdminManagementScreenState
             ),
           ),
         ],
+      ),
       ),
     );
   }

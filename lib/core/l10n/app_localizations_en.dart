@@ -682,4 +682,112 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get consentPending => 'Pending';
+
+  @override
+  String get chatTitle => 'Private Chat';
+
+  @override
+  String get chatInboxTitle => 'Member Chats';
+
+  @override
+  String get chatWithMandal => 'Chat with Mandal';
+
+  @override
+  String get chatEmptyInbox => 'No conversations yet';
+
+  @override
+  String get chatEmptyMessages => 'No messages yet. Say Jay Swaminarayan!';
+
+  @override
+  String get chatSearchHint => 'Search by member name or number...';
+
+  @override
+  String get chatTypeMessage => 'Type a message...';
+
+  @override
+  String get chatSend => 'Send';
+
+  @override
+  String get chatSendFailed => 'Failed to send message';
+
+  @override
+  String get chatReadOnlyNotice =>
+      'View-only access. You do not have permission to reply.';
+
+  @override
+  String get chatBroadcastTitle => 'Broadcast Message';
+
+  @override
+  String get chatBroadcastSubtitle =>
+      'Sent privately to each member\'s 1-to-1 chat';
+
+  @override
+  String get chatBroadcastTitleOptional => 'Title (Optional)';
+
+  @override
+  String get chatBroadcastMessageLabel => 'Message';
+
+  @override
+  String get chatBroadcastAllActive => 'All Active Members';
+
+  @override
+  String get chatBroadcastSelected => 'Selected Members';
+
+  @override
+  String get chatBroadcastConfirmTitle => 'Confirm Broadcast';
+
+  @override
+  String chatBroadcastConfirmBody(int count) {
+    return 'Send this private message to $count active member(s)?';
+  }
+
+  @override
+  String chatBroadcastSent(int count) {
+    return 'Broadcast sent to $count member(s)';
+  }
+
+  @override
+  String get chatNewConversation => 'Start Chat';
+
+  @override
+  String get chatSelectMember => 'Select Member';
+
+  @override
+  String get chatBroadcastBadge => 'Broadcast';
+
+  @override
+  String get chatEventBadge => 'Event';
+
+  @override
+  String get chatReminderBadge => 'Reminder';
+
+  @override
+  String get permViewMemberChats => 'View Member Chats';
+
+  @override
+  String get permReplyToMemberChats => 'Reply to Member Chats';
+
+  @override
+  String get permSendChatBroadcast => 'Send Chat Broadcast';
+
+  @override
+  String get pushNotificationsTitle => 'Push Notifications';
+
+  @override
+  String get pushStatusGranted =>
+      'Enabled — you will receive event and chat alerts';
+
+  @override
+  String get pushStatusDenied =>
+      'Permission denied — enable notifications in device settings';
+
+  @override
+  String get pushStatusDisabled => 'Notifications not enabled yet';
+
+  @override
+  String get pushStatusUnconfigured =>
+      'Push service not configured on this build';
+
+  @override
+  String get enableNotifications => 'Enable Notifications';
 }

@@ -182,11 +182,23 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                 children: [
                   if (SupabaseConfig.isConfigured)
                     StreamBuilder<List<Map<String, dynamic>>>(
-                      stream: Supabase.instance.client
-                          .from('backup_logs')
-                          .stream(primaryKey: ['id'])
-                          .order('timestamp', ascending: false)
-                          .limit(10),
+                      stream: resilientRealtimeStream(
+                        () => Supabase.instance.client
+                            .from('backup_logs')
+                            .stream(primaryKey: ['id'])
+                            .order('timestamp', ascending: false)
+                            .limit(10),
+                        restFallback: () async {
+                          final rows = await SupabaseConfig.runWithAuthRetry(
+                            () => Supabase.instance.client
+                                .from('backup_logs')
+                                .select()
+                                .order('timestamp', ascending: false)
+                                .limit(10),
+                          );
+                          return List<Map<String, dynamic>>.from(rows as List);
+                        },
+                      ),
                       builder: (context, snapshot) {
                         final rows = snapshot.data ?? [];
                         final lastBackup = rows.firstOrNull;
@@ -196,9 +208,9 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                         final ts =
                             tsRaw != null ? DateTime.tryParse(tsRaw) : null;
                         final dateStr = ts != null
-                            ? DateFormat('yyyy-MM-dd HH:mm')
+                            ? DateFormat('dd MMM yyyy • hh:mm a')
                                 .format(ts.toLocal())
-                            : 'Never';
+                            : (l10n.localeName == 'gu' ? 'ક્યારેય નહીં' : 'Never');
 
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -210,8 +222,11 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const GoldOrnamentDivider(
-                                        label: 'Last Backup Status'),
+                                    GoldOrnamentDivider(
+                                      label: l10n.localeName == 'gu'
+                                          ? 'છેલ્લા બેકઅપની સ્થિતિ'
+                                          : 'Last Backup Status',
+                                    ),
                                     const SizedBox(height: 10),
                                     Row(
                                       mainAxisAlignment:
@@ -227,7 +242,9 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                                         StatusBadge(
                                           label: lastBackup?['status']
                                                   ?.toString() ??
-                                              'Pending',
+                                              (l10n.localeName == 'gu'
+                                                  ? 'બાકી'
+                                                  : 'Pending'),
                                           color: lastBackup != null
                                               ? AppColors.successGreen
                                               : AppColors.textSecondary,
@@ -255,12 +272,15 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                     ),
 
                   Card(
-                    color: AppColors.surfaceCream,
+                    color: AppColors.cardBg(context),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
                         l10n.backupScopeNote,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textMuted(context),
+                        ),
                       ),
                     ),
                   ),
@@ -270,7 +290,11 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                   OutlinedButton.icon(
                     onPressed: _isBusy ? null : () => _shareLocalBackup(l10n),
                     icon: const Icon(Icons.download_outlined),
-                    label: const Text('Share / Save Local JSON Backup'),
+                    label: Text(
+                      l10n.localeName == 'gu'
+                          ? 'લોકલ JSON બેકઅપ શેર / સેવ કરો'
+                          : 'Share / Save Local JSON Backup',
+                    ),
                   ),
                   const SizedBox(height: 14),
 
@@ -330,7 +354,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                     else
                       ..._backups.map((b) {
                         final timeStr = b.createdTime != null
-                            ? DateFormat('yyyy-MM-dd HH:mm')
+                            ? DateFormat('dd MMM yyyy • hh:mm a')
                                 .format(b.createdTime!.toLocal())
                             : '';
                         return Padding(
@@ -354,11 +378,23 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
 
                   if (SupabaseConfig.isConfigured)
                     StreamBuilder<List<Map<String, dynamic>>>(
-                      stream: Supabase.instance.client
-                          .from('backup_logs')
-                          .stream(primaryKey: ['id'])
-                          .order('timestamp', ascending: false)
-                          .limit(10),
+                      stream: resilientRealtimeStream(
+                        () => Supabase.instance.client
+                            .from('backup_logs')
+                            .stream(primaryKey: ['id'])
+                            .order('timestamp', ascending: false)
+                            .limit(10),
+                        restFallback: () async {
+                          final rows = await SupabaseConfig.runWithAuthRetry(
+                            () => Supabase.instance.client
+                                .from('backup_logs')
+                                .select()
+                                .order('timestamp', ascending: false)
+                                .limit(10),
+                          );
+                          return List<Map<String, dynamic>>.from(rows as List);
+                        },
+                      ),
                       builder: (context, snapshot) {
                         final rows = snapshot.data ?? [];
                         if (rows.isEmpty) return const SizedBox.shrink();
@@ -372,7 +408,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                                   ? DateTime.tryParse(tsRaw)
                                   : null;
                               final dateStr = ts != null
-                                  ? DateFormat('yyyy-MM-dd HH:mm')
+                                  ? DateFormat('dd MMM yyyy • hh:mm a')
                                       .format(ts.toLocal())
                                   : '';
                               return ListTile(

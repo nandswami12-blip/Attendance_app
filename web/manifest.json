@@ -1,11 +1,11 @@
 {
-    "name": "nand_kishor_mandal_loyadham",
-    "short_name": "nand_kishor_mandal_loyadham",
+    "name": "Nand Kishor Mandal Loyadham",
+    "short_name": "Nand Kishor Mandal",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#7A1C1C",
+    "theme_color": "#7A1C1C",
+    "description": "Nand Kishor Mandal Loyadham - Attendance, Seva, Niyam Diary & Mandal Management",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

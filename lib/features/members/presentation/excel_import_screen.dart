@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:excel/excel.dart' as xls;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/data_translator.dart';
 import '../../../core/widgets/app_ui.dart';
+import '../../../core/widgets/vibhag_switcher_pill.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/member_repository.dart';
 import '../domain/member_model.dart';
 
@@ -22,12 +26,20 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
 
   int _nameCol = 0;
   int _mobileCol = 1;
-  int _emailCol = 2;
+  int _emailCol = -1;
+  int _addressCol = -1;
+  int _dobCol = -1;
+  int _villageCol = -1;
+  int _studyOrJobCol = -1;
+  int _studyDetailCol = -1;
+  int _photoCol = -1;
   int _notesCol = -1;
 
   List<ExcelImportRow> _previewRows = [];
+  bool _useMobileLast6Password = true;
   final _defaultPasswordCtrl = TextEditingController(text: 'Mandal@123');
   bool _isImporting = false;
+  String? _pickedFileName;
 
   @override
   void dispose() {
@@ -35,10 +47,97 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
     super.dispose();
   }
 
+  String _formatCellValue(xls.CellValue? val) {
+    if (val == null) return '';
+    if (val is xls.TextCellValue) {
+      return val.value.text?.trim() ?? val.value.toString().trim();
+    }
+    if (val is xls.IntCellValue) {
+      return val.value.toString();
+    }
+    if (val is xls.DoubleCellValue) {
+      final d = val.value;
+      if (d == d.truncateToDouble()) {
+        return d.toInt().toString();
+      }
+      return d.toString();
+    }
+    if (val is xls.DateCellValue) {
+      return '${val.day.toString().padLeft(2, '0')}/'
+          '${val.month.toString().padLeft(2, '0')}/${val.year}';
+    }
+    if (val is xls.DateTimeCellValue) {
+      return '${val.day.toString().padLeft(2, '0')}/'
+          '${val.month.toString().padLeft(2, '0')}/${val.year}';
+    }
+    return val.toString().trim();
+  }
+
+  List<List<String>> _parseCsv(String content) {
+    final rows = <List<String>>[];
+    final currentRow = <String>[];
+    final buf = StringBuffer();
+    var inQuotes = false;
+
+    for (var i = 0; i < content.length; i++) {
+      final ch = content[i];
+      if (inQuotes) {
+        if (ch == '"') {
+          if (i + 1 < content.length && content[i + 1] == '"') {
+            buf.write('"');
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          buf.write(ch);
+        }
+      } else {
+        if (ch == '"') {
+          inQuotes = true;
+        } else if (ch == ',') {
+          currentRow.add(buf.toString().trim());
+          buf.clear();
+        } else if (ch == '\r' || ch == '\n') {
+          if (ch == '\r' && i + 1 < content.length && content[i + 1] == '\n') {
+            i++;
+          }
+          currentRow.add(buf.toString().trim());
+          buf.clear();
+          if (currentRow.any((c) => c.isNotEmpty)) {
+            rows.add(List<String>.from(currentRow));
+          }
+          currentRow.clear();
+        } else {
+          buf.write(ch);
+        }
+      }
+    }
+    if (buf.isNotEmpty || currentRow.isNotEmpty) {
+      currentRow.add(buf.toString().trim());
+      if (currentRow.any((c) => c.isNotEmpty)) {
+        rows.add(List<String>.from(currentRow));
+      }
+    }
+    return rows;
+  }
+
+  String _normalizeDrivePhotoUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final match = RegExp(
+      r'drive\.google\.com/(?:open\?id=|uc\?[^#]*\bid=|file/d/|thumbnail\?id=)([A-Za-z0-9_-]+)',
+    ).firstMatch(trimmed);
+    if (match != null) {
+      return 'https://drive.google.com/thumbnail?id=${match.group(1)}&sz=w500';
+    }
+    return trimmed;
+  }
+
   Future<void> _pickExcelFile() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['xlsx', 'xls'],
+      allowedExtensions: ['xlsx', 'xls', 'csv'],
       withData: true,
     );
     if (result == null || result.files.isEmpty) return;
@@ -48,20 +147,35 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
         (file.path != null ? await File(file.path!).readAsBytes() : null);
     if (bytes == null) return;
 
-    final workbook = xls.Excel.decodeBytes(bytes);
-    if (workbook.tables.isEmpty) return;
+    List<String> headerRow = [];
+    List<List<String>> dataRows = [];
 
-    final sheet = workbook.tables.values.first;
-    if (sheet.rows.isEmpty) return;
+    final ext = (file.extension ?? '').toLowerCase();
+    if (ext == 'csv') {
+      final parsed = _parseCsv(utf8.decode(bytes, allowMalformed: true));
+      if (parsed.isEmpty) return;
+      headerRow = parsed.first;
+      dataRows = parsed.skip(1).toList();
+    } else {
+      final workbook = xls.Excel.decodeBytes(bytes);
+      if (workbook.tables.isEmpty) return;
 
-    final headerRow = sheet.rows.first
-        .map((c) => c?.value?.toString().trim() ?? '')
-        .toList();
-    final dataRows = sheet.rows.skip(1).map((row) {
-      return row.map((c) => c?.value?.toString().trim() ?? '').toList();
-    }).toList();
+      final sheet = workbook.tables.values.first;
+      if (sheet.rows.isEmpty) return;
+
+      headerRow =
+          sheet.rows.first.map((c) => _formatCellValue(c?.value)).toList();
+      dataRows = sheet.rows
+          .skip(1)
+          .map((row) => row.map((c) => _formatCellValue(c?.value)).toList())
+          .where((row) => row.any((cell) => cell.isNotEmpty))
+          .toList();
+    }
+
+    if (headerRow.isEmpty) return;
 
     setState(() {
+      _pickedFileName = file.name;
       _headers = headerRow;
       _rawRows = dataRows;
       _autoDetectColumns(headerRow);
@@ -72,17 +186,44 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
   void _autoDetectColumns(List<String> headers) {
     _nameCol = 0;
     _mobileCol = headers.length > 1 ? 1 : 0;
-    _emailCol = headers.length > 2 ? 2 : 0;
+    _emailCol = -1;
+    _addressCol = -1;
+    _dobCol = -1;
+    _villageCol = -1;
+    _studyOrJobCol = -1;
+    _studyDetailCol = -1;
+    _photoCol = -1;
     _notesCol = -1;
 
     for (var i = 0; i < headers.length; i++) {
-      final h = headers[i].toLowerCase();
-      if (h.contains('name') || h.contains('નામ')) _nameCol = i;
-      if (h.contains('mobile') || h.contains('phone') || h.contains('મોબા')) {
+      final h = headers[i].toLowerCase().trim();
+      // Check address/village BEFORE name because "સરનામું" contains "નામ".
+      if (h.contains('સરનામ') || h.contains('address')) {
+        _addressCol = i;
+      } else if (h.contains('ગામ') || h.contains('વતન') || h.contains('village')) {
+        _villageCol = i;
+      } else if (h == 'નામ' || h.contains('full name') || h == 'name' ||
+          (h.contains('નામ') && !h.contains('ગામ') && !h.contains('સરનામ'))) {
+        _nameCol = i;
+      } else if (h.contains('mobile') || h.contains('phone') ||
+          h.contains('મોબાઈલ') || h.contains('મોબા')) {
         _mobileCol = i;
+      } else if (h.contains('email') || h.contains('mail') || h.contains('ઈમેલ')) {
+        _emailCol = i;
+      } else if (h.contains('જન્મ') || h.contains('birth') || h.contains('dob')) {
+        _dobCol = i;
+      } else if (h.contains('અભ્યાસ અથવા જોબ') || h.contains('occupation') ||
+          h.contains('job')) {
+        _studyOrJobCol = i;
+      } else if (h.contains('અભ્યાસમાં') || h.contains('study') ||
+          h.contains('standard') || h.contains('course')) {
+        _studyDetailCol = i;
+      } else if ((h.contains('ફોટો') || h.contains('photo')) &&
+          _photoCol == -1) {
+        _photoCol = i;
+      } else if (h.contains('note') || h.contains('remark') || h.contains('નોંધ')) {
+        _notesCol = i;
       }
-      if (h.contains('email') || h.contains('mail')) _emailCol = i;
-      if (h.contains('note') || h.contains('remark')) _notesCol = i;
     }
   }
 
@@ -99,25 +240,62 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
 
     for (var i = 0; i < _rawRows.length; i++) {
       final row = _rawRows[i];
-      String cell(int idx) => (idx >= 0 && idx < row.length) ? row[idx] : '';
+      String cell(int idx) => (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
 
       final name = cell(_nameCol);
       final mobile = repo.normalizeMobile(cell(_mobileCol));
-      final email = cell(_emailCol).toLowerCase();
-      final notes = _notesCol >= 0 ? cell(_notesCol) : '';
+      final rawEmail = _emailCol >= 0 ? cell(_emailCol).toLowerCase() : '';
+      // Google Form responses may omit Email Address; generate a deterministic
+      // placeholder login email from mobile so the member account can be created.
+      final email = rawEmail.isNotEmpty
+          ? rawEmail
+          : (mobile.length >= 10 ? '$mobile@loyadham.app' : '');
+
+      final address = _addressCol >= 0 ? cell(_addressCol) : '';
+      final dob = _dobCol >= 0 ? cell(_dobCol) : '';
+      final photoUrl =
+          _photoCol >= 0 ? _normalizeDrivePhotoUrl(cell(_photoCol)) : '';
+
+      final noteParts = <String>[];
+      final village = _villageCol >= 0 ? cell(_villageCol) : '';
+      final studyOrJob = _studyOrJobCol >= 0 ? cell(_studyOrJobCol) : '';
+      final studyDetail = _studyDetailCol >= 0 ? cell(_studyDetailCol) : '';
+      final extraNote = _notesCol >= 0 ? cell(_notesCol) : '';
+      if (village.isNotEmpty) noteParts.add('ગામ: $village');
+      if (studyOrJob.isNotEmpty) noteParts.add(studyOrJob);
+      if (studyDetail.isNotEmpty && studyDetail.toLowerCase() != 'na') {
+        noteParts.add(studyDetail);
+      }
+      if (extraNote.isNotEmpty) noteParts.add(extraNote);
 
       final item = ExcelImportRow(
         rowIndex: i + 2,
         fullName: name,
         mobileNumber: mobile,
         email: email,
-        notes: notes,
+        notes: noteParts.join(' | '),
+        address: address,
+        dateOfBirth: dob,
+        photoUrl: photoUrl,
       );
       _validateRow(item, existingMobiles, existingEmails, seenMobiles, seenEmails);
       list.add(item);
     }
 
     setState(() => _previewRows = list);
+  }
+
+  void _revalidateAllRows() {
+    final existingMembers = ref.read(membersStreamProvider).valueOrNull ?? [];
+    final existingMobiles = existingMembers.map((m) => m.mobileNumber).toSet();
+    final existingEmails =
+        existingMembers.map((m) => m.email.toLowerCase()).toSet();
+    final seenMobiles = <String>{};
+    final seenEmails = <String>{};
+    for (final row in _previewRows) {
+      _validateRow(row, existingMobiles, existingEmails, seenMobiles, seenEmails);
+    }
+    setState(() {});
   }
 
   void _validateRow(
@@ -153,29 +331,49 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
     final nameCtrl = TextEditingController(text: row.fullName);
     final mobileCtrl = TextEditingController(text: row.mobileNumber);
     final emailCtrl = TextEditingController(text: row.email);
+    final addressCtrl = TextEditingController(text: row.address);
+    final dobCtrl = TextEditingController(text: row.dateOfBirth);
+    final notesCtrl = TextEditingController(text: row.notes);
 
     final updated = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('${l10n.editRow} #${row.rowIndex}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: InputDecoration(labelText: l10n.fullName),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: mobileCtrl,
-              decoration: InputDecoration(labelText: l10n.mobileNumber),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: emailCtrl,
-              decoration: InputDecoration(labelText: l10n.emailLabel),
-            ),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(labelText: l10n.fullName),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: mobileCtrl,
+                decoration: InputDecoration(labelText: l10n.mobileNumber),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: emailCtrl,
+                decoration: InputDecoration(labelText: l10n.emailLabel),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: addressCtrl,
+                decoration: InputDecoration(labelText: l10n.addressLabel),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: dobCtrl,
+                decoration: InputDecoration(labelText: l10n.dobLabel),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notesCtrl,
+                decoration: InputDecoration(labelText: l10n.notesLabel),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -195,27 +393,37 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
       final repo = ref.read(memberRepositoryProvider);
       row.fullName = nameCtrl.text.trim();
       row.mobileNumber = repo.normalizeMobile(mobileCtrl.text);
-      row.email = emailCtrl.text.trim().toLowerCase();
-      // Re-validate against existing members
-      final existing = ref.read(membersStreamProvider).valueOrNull ?? [];
-      _validateRow(
-        row,
-        existing.map((m) => m.mobileNumber).toSet(),
-        existing.map((m) => m.email.toLowerCase()).toSet(),
-        {},
-        {},
-      );
-      setState(() {});
+      final rawEmail = emailCtrl.text.trim().toLowerCase();
+      row.email = rawEmail.isNotEmpty
+          ? rawEmail
+          : (row.mobileNumber.length >= 10
+              ? '${row.mobileNumber}@loyadham.app'
+              : '');
+      row.address = addressCtrl.text.trim();
+      row.dateOfBirth = dobCtrl.text.trim();
+      row.notes = notesCtrl.text.trim();
+      _revalidateAllRows();
     }
   }
 
   Future<void> _confirmImport(AppLocalizations l10n) async {
-    if (_defaultPasswordCtrl.text.length < 6) return;
+    if (!_useMobileLast6Password && _defaultPasswordCtrl.text.length < 6) {
+      final msg = l10n.localeName == 'gu'
+          ? 'ડિફોલ્ટ પાસવર્ડ ઓછામાં ઓછા 6 અક્ષરોનો હોવો જોઈએ.'
+          : 'Default password must be at least 6 characters.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg)),
+      );
+      return;
+    }
     setState(() => _isImporting = true);
     try {
       final summary = await ref.read(memberRepositoryProvider).importMembersBatch(
             rows: _previewRows,
-            defaultPassword: _defaultPasswordCtrl.text,
+            defaultPassword: _useMobileLast6Password
+                ? 'AUTO_MOBILE_LAST6'
+                : _defaultPasswordCtrl.text,
+            vibhag: ref.read(activeVibhagProvider),
           );
       if (!mounted) return;
       await showDialog<void>(
@@ -230,6 +438,16 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
               Text('${l10n.skippedCount}: ${summary.skipped}'),
               Text('${l10n.duplicateCount}: ${summary.duplicate}'),
               Text('${l10n.invalidCount}: ${summary.invalid}'),
+              if (summary.errors.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  summary.errors.take(5).join('\n'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.errorRed,
+                  ),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -238,6 +456,73 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
               child: Text(l10n.confirm),
             ),
           ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Import failed: $e'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isImporting = false);
+    }
+  }
+
+  Future<void> _syncExistingFromExcel(AppLocalizations l10n) async {
+    setState(() => _isImporting = true);
+    try {
+      final result = await ref
+          .read(memberRepositoryProvider)
+          .syncExistingMembersFromExcel(rows: _previewRows);
+      if (!mounted) return;
+      final updated = (result['updatedCount'] as num?)?.toInt() ?? 0;
+      final notFound = (result['notFoundCount'] as num?)?.toInt() ?? 0;
+      final errors = (result['errors'] as List?)?.map((e) => '$e').toList() ?? [];
+      final isGu = l10n.localeName == 'gu';
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(isGu ? 'સભ્યોની માહિતી અપડેટ થઈ' : 'Members Updated'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(isGu
+                  ? 'અપડેટ થયેલા સભ્યો: $updated'
+                  : 'Updated members: $updated'),
+              Text(isGu
+                  ? 'ન મળેલા સભ્યો: $notFound'
+                  : 'Not found in DB: $notFound'),
+              if (errors.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errors.take(5).join('\n'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.errorRed,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l10n.confirm),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Update failed: $e'),
+          backgroundColor: AppColors.errorRed,
         ),
       );
     } finally {
@@ -271,25 +556,65 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
     }
   }
 
+  Widget _buildColumnDropdown({
+    required String label,
+    required int value,
+    required ValueChanged<int?> onChanged,
+    bool allowNone = true,
+  }) {
+    final safeValue = (value >= -1 && value < _headers.length) ? value : -1;
+    final items = <DropdownMenuItem<int>>[
+      if (allowNone)
+        const DropdownMenuItem<int>(value: -1, child: Text('— None —')),
+      ...List.generate(
+        _headers.length,
+        (i) => DropdownMenuItem<int>(
+          value: i,
+          child: Text(
+            _headers[i].isEmpty ? 'Column ${i + 1}' : _headers[i],
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+    ];
+    return DropdownButtonFormField<int>(
+      value: (!allowNone && safeValue < 0 && _headers.isNotEmpty) ? 0 : safeValue,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label, isDense: true),
+      items: items,
+      onChanged: onChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final validCount =
+        _previewRows.where((r) => r.status == ImportRowStatus.valid).length;
+    final duplicateCount =
+        _previewRows.where((r) => r.status == ImportRowStatus.duplicate).length;
+    final isGu = l10n.localeName == 'gu';
 
     return Scaffold(
       body: Column(
         children: [
           CurvedMaroonHeader(title: l10n.excelImport),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
               children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: VibhagSwitcherPill(),
+                ),
+                const SizedBox(height: 10),
                 Card(
                   color: AppColors.surfaceCream,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Text(
-                      'Columns: ${l10n.fullName} | ${l10n.mobileNumber} | ${l10n.emailLabel} | ${l10n.notesLabel}',
+                      'Supports Excel (.xlsx, .xls) & Google Form (.csv) with English/Gujarati headers: '
+                      'નામ, મોબાઈલ નંબર, Email, સરનામું, જન્મ તારીખ, ગામ, અભ્યાસ/જોબ, ફોટો',
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -302,118 +627,235 @@ class _ExcelImportScreenState extends ConsumerState<ExcelImportScreen> {
                 ElevatedButton.icon(
                   onPressed: _pickExcelFile,
                   icon: const Icon(Icons.upload_file),
-                  label: Text(l10n.pickExcelFile),
+                  label: Text(
+                    _pickedFileName == null
+                        ? l10n.pickExcelFile
+                        : '${l10n.pickExcelFile} ($_pickedFileName)',
+                  ),
                 ),
                 if (_headers.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    l10n.columnMapping,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
+                  ExpansionTile(
+                    initiallyExpanded: false,
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                      '${l10n.columnMapping} (${_rawRows.length} rows, $validCount valid)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
                     children: [
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: _nameCol,
-                          decoration: InputDecoration(labelText: l10n.fullName),
-                          items: List.generate(
-                            _headers.length,
-                            (i) => DropdownMenuItem(
-                              value: i,
-                              child: Text(_headers[i]),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.fullName,
+                              value: _nameCol,
+                              allowNone: false,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _nameCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
                             ),
                           ),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _nameCol = v;
-                              _rebuildPreview();
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: _mobileCol,
-                          decoration: InputDecoration(labelText: l10n.mobileNumber),
-                          items: List.generate(
-                            _headers.length,
-                            (i) => DropdownMenuItem(
-                              value: i,
-                              child: Text(_headers[i]),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.mobileNumber,
+                              value: _mobileCol,
+                              allowNone: false,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _mobileCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
                             ),
                           ),
-                          onChanged: (v) {
-                            if (v != null) {
-                              _mobileCol = v;
-                              _rebuildPreview();
-                            }
-                          },
-                        ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.emailLabel,
+                              value: _emailCol,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _emailCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.dobLabel,
+                              value: _dobCol,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _dobCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.addressLabel,
+                              value: _addressCol,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _addressCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildColumnDropdown(
+                              label: l10n.notesLabel,
+                              value: _notesCol,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _notesCol = v;
+                                  _rebuildPreview();
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  TextField(
-                    controller: _defaultPasswordCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.defaultImportPasswordLabel,
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      isGu
+                          ? 'દરેક સભ્યનો ડિફોલ્ટ પાસવર્ડ: મોબાઈલના છેલ્લા 6 અંક'
+                          : 'Default password: Last 6 digits of mobile number',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                    value: _useMobileLast6Password,
+                    onChanged: (v) =>
+                        setState(() => _useMobileLast6Password = v),
                   ),
+                  if (!_useMobileLast6Password) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _defaultPasswordCtrl,
+                      decoration: InputDecoration(
+                        labelText: l10n.defaultImportPasswordLabel,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  ..._previewRows.map((r) {
+                    final st = r.status;
+                    final extra = [
+                      if (r.validationError != null) r.validationError!,
+                      if (r.address.isNotEmpty) r.address,
+                      if (r.dateOfBirth.isNotEmpty) 'DOB: ${r.dateOfBirth}',
+                      if (r.notes.isNotEmpty) r.notes,
+                    ].join(' • ');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Card(
+                        child: ListTile(
+                          title: TranslatedText(
+                            r.fullName,
+                            isPersonName: true,
+                            prefix: '#${r.rowIndex} • ',
+                          ),
+                          subtitle: Text(
+                            '${r.mobileNumber} • ${r.email}'
+                            '${extra.isNotEmpty ? '\n$extra' : ''}',
+                          ),
+                          isThreeLine: extra.isNotEmpty,
+                          leading: Chip(
+                            label: Text(
+                              _statusLabel(l10n, st),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
+                            ),
+                            backgroundColor: _statusColor(st),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 20),
+                                onPressed: () => _editPreviewRow(r, l10n),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => r.isSkipped = !r.isSkipped),
+                                child: Text(
+                                  r.isSkipped ? l10n.includeRow : l10n.skipRow,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                 ],
               ],
             ),
           ),
           if (_previewRows.isNotEmpty)
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: _previewRows.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
-                  final r = _previewRows[index];
-                  final st = r.status;
-                  return Card(
-                    child: ListTile(
-                      title: Text('#${r.rowIndex} • ${r.fullName}'),
-                      subtitle: Text('${r.mobileNumber} • ${r.email}'),
-                      leading: Chip(
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (duplicateCount > 0) ...[
+                      OutlinedButton.icon(
+                        onPressed: _isImporting
+                            ? null
+                            : () => _syncExistingFromExcel(l10n),
+                        icon: const Icon(Icons.sync),
                         label: Text(
-                          _statusLabel(l10n, st),
-                          style: const TextStyle(color: Colors.white, fontSize: 11),
+                          isGu
+                              ? 'પહેલાથી ઉમેરેલા સભ્યોના નામ/સરનામું અપડેટ કરો ($duplicateCount)'
+                              : 'Fix/Update Existing Members ($duplicateCount)',
                         ),
-                        backgroundColor: _statusColor(st),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                            onPressed: () => _editPreviewRow(r, l10n),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                setState(() => r.isSkipped = !r.isSkipped),
-                            child: Text(
-                              r.isSkipped ? l10n.includeRow : l10n.skipRow,
-                            ),
-                          ),
-                        ],
-                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    ElevatedButton(
+                      onPressed: (_isImporting || validCount == 0)
+                          ? null
+                          : () => _confirmImport(l10n),
+                      child: _isImporting
+                          ? const CircularProgressIndicator(color: Colors.white)
+                          : Text('${l10n.confirmImport} ($validCount)'),
                     ),
-                  );
-                },
-              ),
-            ),
-          if (_previewRows.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: ElevatedButton(
-                onPressed: _isImporting ? null : () => _confirmImport(l10n),
-                child: _isImporting
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : Text(l10n.confirmImport),
+                  ],
+                ),
               ),
             ),
         ],

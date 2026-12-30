@@ -682,4 +682,109 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get consentPending => 'બાકી (Pending)';
+
+  @override
+  String get chatTitle => 'ખાનગી ચેટ';
+
+  @override
+  String get chatInboxTitle => 'સભ્ય ચેટ્સ';
+
+  @override
+  String get chatWithMandal => 'મંડળ સાથે ચેટ';
+
+  @override
+  String get chatEmptyInbox => 'હજુ સુધી કોઈ વાતચીત નથી';
+
+  @override
+  String get chatEmptyMessages => 'હજુ સુધી કોઈ સંદેશ નથી. જય સ્વામિનારાયણ!';
+
+  @override
+  String get chatSearchHint => 'સભ્યના નામ અથવા નંબરથી શોધો...';
+
+  @override
+  String get chatTypeMessage => 'સંદેશ લખો...';
+
+  @override
+  String get chatSend => 'મોકલો';
+
+  @override
+  String get chatSendFailed => 'સંદેશ મોકલવામાં નિષ્ફળ';
+
+  @override
+  String get chatReadOnlyNotice =>
+      'ફક્ત જોવાની પરવાનગી છે. તમને જવાબ આપવાની પરવાનગી નથી.';
+
+  @override
+  String get chatBroadcastTitle => 'બ્રોડકાસ્ટ સંદેશ';
+
+  @override
+  String get chatBroadcastSubtitle => 'દરેક સભ્યની ખાનગી ૧-થી-૧ ચેટમાં મોકલાશે';
+
+  @override
+  String get chatBroadcastTitleOptional => 'શીર્ષક (વૈકલ્પિક)';
+
+  @override
+  String get chatBroadcastMessageLabel => 'સંદેશ';
+
+  @override
+  String get chatBroadcastAllActive => 'તમામ સક્રિય સભ્યો';
+
+  @override
+  String get chatBroadcastSelected => 'પસંદ કરેલા સભ્યો';
+
+  @override
+  String get chatBroadcastConfirmTitle => 'બ્રોડકાસ્ટની પુષ્ટિ કરો';
+
+  @override
+  String chatBroadcastConfirmBody(int count) {
+    return '$count સક્રિય સભ્ય(ઓ)ને આ ખાનગી સંદેશ મોકલવો છે?';
+  }
+
+  @override
+  String chatBroadcastSent(int count) {
+    return '$count સભ્ય(ઓ)ને બ્રોડકાસ્ટ મોકલાયો';
+  }
+
+  @override
+  String get chatNewConversation => 'ચેટ શરૂ કરો';
+
+  @override
+  String get chatSelectMember => 'સભ્ય પસંદ કરો';
+
+  @override
+  String get chatBroadcastBadge => 'બ્રોડકાસ્ટ';
+
+  @override
+  String get chatEventBadge => 'કાર્યક્રમ';
+
+  @override
+  String get chatReminderBadge => 'રિમાઇન્ડર';
+
+  @override
+  String get permViewMemberChats => 'સભ્ય ચેટ જોવી';
+
+  @override
+  String get permReplyToMemberChats => 'સભ્ય ચેટમાં જવાબ આપવો';
+
+  @override
+  String get permSendChatBroadcast => 'ચેટ બ્રોડકાસ્ટ મોકલવો';
+
+  @override
+  String get pushNotificationsTitle => 'પુશ નોટિફિકેશન્સ';
+
+  @override
+  String get pushStatusGranted => 'ચાલુ છે — તમને કાર્યક્રમ અને ચેટની જાણ થશે';
+
+  @override
+  String get pushStatusDenied =>
+      'પરવાનગી નકારાઈ — ફોન સેટિંગ્સમાંથી નોટિફિકેશન ચાલુ કરો';
+
+  @override
+  String get pushStatusDisabled => 'નોટિફિકેશન હજુ ચાલુ નથી';
+
+  @override
+  String get pushStatusUnconfigured => 'આ બિલ્ડમાં પુશ સેવા સેટઅપ થયેલ નથી';
+
+  @override
+  String get enableNotifications => 'નોટિફિકેશન ચાલુ કરો';
 }

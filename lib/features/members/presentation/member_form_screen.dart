@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_ui.dart';
+import '../../../core/widgets/photo_crop_rotate_dialog.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/member_repository.dart';
 import '../domain/member_model.dart';
 
@@ -28,7 +30,9 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
   late final TextEditingController _dobCtrl;
   late final TextEditingController _notesCtrl;
   final _passwordCtrl = TextEditingController();
+  bool _passwordManuallyEdited = false;
   String? _gender;
+  late String _vibhag;
 
   Uint8List? _pickedPhotoBytes;
   bool _isSaving = false;
@@ -52,6 +56,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     if (g == 'Male' || g == 'Female' || g == 'Other') {
       _gender = g;
     }
+    _vibhag = widget.existingMember?.vibhag ?? ref.read(activeVibhagProvider);
   }
 
   @override
@@ -70,14 +75,21 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
     final picker = ImagePicker();
     final xFile = await picker.pickImage(
       source: source,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 82,
+      maxWidth: 1200,
+      maxHeight: 1200,
+      imageQuality: 90,
     );
     if (xFile != null && mounted) {
-      final bytes = await xFile.readAsBytes();
-      if (mounted) {
-        setState(() => _pickedPhotoBytes = bytes);
+      final rawBytes = await xFile.readAsBytes();
+      if (!mounted) return;
+      final isGu = AppLocalizations.of(context)?.localeName == 'gu';
+      final adjusted = await ProfilePhotoProcessor.prepare(
+        context,
+        rawBytes,
+        isGu: isGu,
+      );
+      if (adjusted != null && mounted) {
+        setState(() => _pickedPhotoBytes = adjusted);
       }
     }
   }
@@ -135,6 +147,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
           address: _addressCtrl.text,
           dateOfBirth: _dobCtrl.text,
           gender: _gender,
+          vibhag: _vibhag,
           newPhotoBytes: _pickedPhotoBytes,
         );
       } else {
@@ -142,11 +155,12 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
           fullName: _nameCtrl.text,
           mobileNumber: normMobile,
           email: normEmail,
-          initialPassword: _passwordCtrl.text,
+          initialPassword: _passwordCtrl.text.trim(),
           notes: _notesCtrl.text,
           address: _addressCtrl.text,
           dateOfBirth: _dobCtrl.text,
           gender: _gender,
+          vibhag: _vibhag,
           photoBytes: _pickedPhotoBytes,
         );
       }
@@ -168,6 +182,7 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isMainAdmin = ref.watch(currentAppUserProvider).valueOrNull?.isMainAdmin == true;
 
     return Scaffold(
       body: Column(
@@ -201,27 +216,41 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                                 child: CircleAvatar(
                                   radius: 46,
                                   backgroundColor: AppColors.borderSoft,
-                                  backgroundImage: _pickedPhotoBytes != null
-                                      ? MemoryImage(_pickedPhotoBytes!)
-                                      : (widget.existingMember?.photoUrl !=
-                                                  null &&
-                                              widget.existingMember!.photoUrl!
-                                                  .isNotEmpty)
-                                          ? NetworkImage(widget
-                                              .existingMember!.photoUrl!)
-                                              as ImageProvider
-                                          : null,
-                                  child: (_pickedPhotoBytes == null &&
-                                          (widget.existingMember?.photoUrl ==
-                                                  null ||
-                                              widget.existingMember!.photoUrl!
-                                                  .isEmpty))
-                                      ? const Icon(
-                                          Icons.person,
-                                          size: 46,
-                                          color: AppColors.primaryMaroon,
+                                  child: _pickedPhotoBytes != null
+                                      ? ClipOval(
+                                          child: Image.memory(
+                                            _pickedPhotoBytes!,
+                                            width: 92,
+                                            height: 92,
+                                            fit: BoxFit.cover,
+                                            alignment: const Alignment(0, -0.78),
+                                          ),
                                         )
-                                      : null,
+                                      : (widget.existingMember?.displayPhotoUrl !=
+                                              null)
+                                          ? ClipOval(
+                                              child: Image.network(
+                                                widget.existingMember!
+                                                    .displayPhotoUrl!,
+                                                width: 92,
+                                                height: 92,
+                                                fit: BoxFit.cover,
+                                                alignment:
+                                                    const Alignment(0, -0.78),
+                                                errorBuilder: (_, __, ___) =>
+                                                    const Icon(
+                                                  Icons.person,
+                                                  size: 46,
+                                                  color:
+                                                      AppColors.primaryMaroon,
+                                                ),
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.person,
+                                              size: 46,
+                                              color: AppColors.primaryMaroon,
+                                            ),
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -277,6 +306,15 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                         TextFormField(
                           controller: _mobileCtrl,
                           keyboardType: TextInputType.phone,
+                          onChanged: (val) {
+                            if (!_isEditing && !_passwordManuallyEdited) {
+                              final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (digits.length >= 6) {
+                                _passwordCtrl.text =
+                                    digits.substring(digits.length - 6);
+                              }
+                            }
+                          },
                           decoration: InputDecoration(
                             labelText: l10n.mobileNumber,
                             prefixIcon: const Icon(Icons.phone_outlined),
@@ -307,12 +345,15 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _passwordCtrl,
-                            obscureText: true,
+                            onChanged: (_) => _passwordManuallyEdited = true,
                             decoration: InputDecoration(
                               labelText: l10n.initialPasswordLabel,
+                              hintText: l10n.localeName == 'gu'
+                                  ? 'મોબાઈલના છેલ્લા 6 અંક આપમેળે સેટ થશે'
+                                  : 'Auto-filled from last 6 digits of mobile',
                               prefixIcon: const Icon(Icons.lock_outline),
                             ),
-                            validator: (v) => (v == null || v.length < 6)
+                            validator: (v) => (v == null || v.trim().length < 6)
                                 ? l10n.fieldRequired
                                 : null,
                           ),
@@ -345,19 +386,45 @@ class _MemberFormScreenState extends ConsumerState<MemberFormScreen> {
                                 value: _gender,
                                 decoration:
                                     InputDecoration(labelText: l10n.genderLabel),
-                                items: const [
+                                items: [
                                   DropdownMenuItem(
-                                      value: 'Male', child: Text('Male')),
+                                      value: 'Male',
+                                      child: Text(l10n.localeName == 'gu'
+                                          ? 'પુરુષ'
+                                          : 'Male')),
                                   DropdownMenuItem(
-                                      value: 'Female', child: Text('Female')),
+                                      value: 'Female',
+                                      child: Text(l10n.localeName == 'gu'
+                                          ? 'સ્ત્રી'
+                                          : 'Female')),
                                   DropdownMenuItem(
-                                      value: 'Other', child: Text('Other')),
+                                      value: 'Other',
+                                      child: Text(l10n.localeName == 'gu'
+                                          ? 'અન્ય'
+                                          : 'Other')),
                                 ],
                                 onChanged: (v) => setState(() => _gender = v),
                               ),
                             ),
                           ],
                         ),
+                        if (isMainAdmin) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            value: _vibhag,
+                            decoration: const InputDecoration(
+                              labelText: 'વિભાગ (Vibhag)',
+                              prefixIcon: Icon(Icons.account_tree_outlined),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'A', child: Text('વિભાગ A (Vibhag A)')),
+                              DropdownMenuItem(value: 'B', child: Text('વિભાગ B (Vibhag B)')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _vibhag = v);
+                            },
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: _notesCtrl,

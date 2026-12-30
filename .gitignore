@@ -53,4 +53,6 @@ app.*.map.json
 *.jks
 *.keystore
 *.p12
+key.properties
+android/key.properties
 supabase/.temp/

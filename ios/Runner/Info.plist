@@ -26,6 +26,20 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Used to scan event or member QR codes for attendance and capture profile or gallery photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Used to select profile, event, and gallery photos.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Used to save event and gallery photos to your Photos library.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used to record voice notes in Mandal chat.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Used to unlock Main Admin security lock with Face ID.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

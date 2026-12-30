@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/data_translator.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_ui.dart';
+import '../../../core/widgets/vibhag_switcher_pill.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/event_repository.dart';
 import '../domain/event_model.dart';
@@ -107,10 +110,13 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
     final l10n = AppLocalizations.of(context)!;
     final eventsAsync = ref.watch(eventsStreamProvider);
     final currentUser = ref.watch(currentAppUserProvider).valueOrNull;
+    final activeVibhag = ref.watch(activeVibhagProvider);
     final canCreate = currentUser?.isMainAdmin == true ||
         (currentUser?.permissions?.canCreateEvent ?? false);
 
-    final allList = eventsAsync.valueOrNull ?? [];
+    final allList = (eventsAsync.valueOrNull ?? [])
+        .where((e) => e.vibhag == activeVibhag)
+        .toList();
     final plannedCount =
         allList.where((e) => e.status == EventStatus.planned).length;
     final completedCount =
@@ -128,20 +134,18 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
               label: Text(l10n.createEvent),
             )
           : null,
-      body: Column(
-        children: [
+      body: RoyalBackgroundCanvas(
+        child: Column(
+          children: [
           CurvedMaroonHeader(
             title: l10n.events,
-            actions: canCreate
-                ? [
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline,
-                          color: Colors.white),
-                      tooltip: l10n.createEvent,
-                      onPressed: () => context.push('/events/add'),
-                    ),
-                  ]
-                : null,
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: VibhagSwitcherPill(),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
@@ -198,6 +202,7 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
             child: eventsAsync.when(
               data: (allEvents) {
                 final events = allEvents.where((e) {
+                  if (e.vibhag != activeVibhag) return false;
                   if (_statusFilter != null && e.status != _statusFilter) {
                     return false;
                   }
@@ -214,9 +219,6 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
                   return EmptyStateView(
                     icon: Icons.event_busy_outlined,
                     message: l10n.noEventsFound,
-                    actionLabel: canCreate ? l10n.createEvent : null,
-                    onAction:
-                        canCreate ? () => context.push('/events/add') : null,
                   );
                 }
                 return RefreshIndicator(
@@ -232,47 +234,79 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
                       final thumb =
                           _eventThumbnails[index % _eventThumbnails.length];
 
-                      return Card(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () =>
-                              context.push('/events/${e.id}', extra: e),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.asset(
-                                    thumb,
-                                    width: 106,
-                                    height: 88,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        e.name,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.textPrimary,
-                                        ),
+                      return Animated3DEntrance(
+                        index: index,
+                        child: RoyalFiligreeCard(
+                          glowColor: statusColor,
+                          cornerLength: 14,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () =>
+                                context.push('/events/${e.id}', extra: e),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(13),
+                                      border: Border.all(
+                                        color: AppColors.goldBright,
+                                        width: 1.4,
                                       ),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(11),
+                                      child: e.displayBannerUrl != null
+                                          ? Image.network(
+                                              e.displayBannerUrl!,
+                                              width: 104,
+                                              height: 86,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  Image.asset(
+                                                thumb,
+                                                width: 104,
+                                                height: 86,
+                                                fit: BoxFit.cover,
+                                              ),
+                                            )
+                                          : Image.asset(
+                                              thumb,
+                                              width: 104,
+                                              height: 86,
+                                              fit: BoxFit.cover,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        TranslatedText(
+                                          e.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: RoyalFonts.display(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.isDark(context)
+                                                ? AppColors.goldLight
+                                                : AppColors.primaryMaroon,
+                                          ),
+                                        ),
                                       const SizedBox(height: 5),
                                       Row(
                                         children: [
-                                          const Icon(
+                                          Icon(
                                             Icons.calendar_today_outlined,
                                             size: 13,
-                                            color: AppColors.primaryMaroon,
+                                            color: AppColors.isDark(context)
+                                                ? AppColors.goldLight
+                                                : AppColors.primaryMaroon,
                                           ),
                                           const SizedBox(width: 5),
                                           Expanded(
@@ -280,22 +314,23 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
                                               '${e.date} • ${e.time}',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 12,
-                                                color: AppColors.textSecondary,
+                                                color:
+                                                    AppColors.textMuted(context),
                                               ),
                                             ),
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: 3),
-                                      Text(
+                                      TranslatedText(
                                         e.venue,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
-                                          color: AppColors.textSecondary,
+                                          color: AppColors.textMuted(context),
                                         ),
                                       ),
                                       const SizedBox(height: 6),
@@ -307,13 +342,16 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
                                             label: _statusLabel(l10n, e.status),
                                             color: statusColor,
                                           ),
-                                          StatusBadge(
-                                            label: _attendanceBadge(
-                                              l10n,
-                                              e.attendanceStatus,
+                                          if (e.status != EventStatus.cancelled)
+                                            StatusBadge(
+                                              label:
+                                                  '${l10n.attendance}: ${_attendanceBadge(l10n, e.attendanceStatus)}',
+                                              color: e.attendanceStatus ==
+                                                      EventAttendanceStatus
+                                                          .completed
+                                                  ? AppColors.royalEmerald
+                                                  : AppColors.primaryMaroon,
                                             ),
-                                            color: AppColors.primaryMaroon,
-                                          ),
                                         ],
                                       ),
                                     ],
@@ -327,6 +365,7 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
                             ),
                           ),
                         ),
+                      ),
                       );
                     },
                   ),
@@ -336,10 +375,14 @@ class _EventsListScreenState extends ConsumerState<EventsListScreen> {
               error: (e, _) => EmptyStateView(
                 icon: Icons.error_outline,
                 message: 'Error: $e',
+                actionLabel:
+                    l10n.localeName == 'gu' ? 'ફરી પ્રયાસ કરો' : 'Retry',
+                onAction: () => ref.invalidate(eventsStreamProvider),
               ),
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "42453229131",
+    "project_id": "nand-kishor-mandal-loyadham",
+    "storage_bucket": "nand-kishor-mandal-loyadham.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:42453229131:android:c75e144ddd10fc9fa9b7ce",
+        "android_client_info": {
+          "package_name": "com.nandkishormandal.loyadham.nand_kishor_mandal_loyadham"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDr5Z8cdvqvrd8DyBMgRr0xFzqc4K2DYdo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

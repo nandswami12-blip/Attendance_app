@@ -29,6 +29,9 @@ class CoAdminPermissions {
   final bool canTakeAttendance;
   final bool canViewReports;
   final bool canPrepareReminders;
+  final bool canViewMemberChats;
+  final bool canReplyToMemberChats;
+  final bool canSendChatBroadcast;
 
   /// Enforced by PRD: Co-Admin can NEVER edit past attendance.
   bool get canEditPastAttendance => false;
@@ -43,6 +46,9 @@ class CoAdminPermissions {
     this.canTakeAttendance = true,
     this.canViewReports = false,
     this.canPrepareReminders = false,
+    this.canViewMemberChats = true,
+    this.canReplyToMemberChats = true,
+    this.canSendChatBroadcast = false,
   });
 
   factory CoAdminPermissions.fromMap(Map<String, dynamic>? map) {
@@ -69,6 +75,15 @@ class CoAdminPermissions {
       canPrepareReminders: (map['can_prepare_reminders'] ??
               map['canPrepareReminders']) as bool? ??
           false,
+      canViewMemberChats: (map['can_view_member_chats'] ??
+              map['canViewMemberChats']) as bool? ??
+          true,
+      canReplyToMemberChats: (map['can_reply_to_member_chats'] ??
+              map['canReplyToMemberChats']) as bool? ??
+          true,
+      canSendChatBroadcast: (map['can_send_chat_broadcast'] ??
+              map['canSendChatBroadcast']) as bool? ??
+          false,
     );
   }
 
@@ -83,6 +98,9 @@ class CoAdminPermissions {
       'can_take_attendance': canTakeAttendance,
       'can_view_reports': canViewReports,
       'can_prepare_reminders': canPrepareReminders,
+      'can_view_member_chats': canViewMemberChats,
+      'can_reply_to_member_chats': canReplyToMemberChats,
+      'can_send_chat_broadcast': canSendChatBroadcast,
     };
   }
 
@@ -96,6 +114,9 @@ class CoAdminPermissions {
     bool? canTakeAttendance,
     bool? canViewReports,
     bool? canPrepareReminders,
+    bool? canViewMemberChats,
+    bool? canReplyToMemberChats,
+    bool? canSendChatBroadcast,
   }) {
     return CoAdminPermissions(
       canAddMember: canAddMember ?? this.canAddMember,
@@ -108,6 +129,10 @@ class CoAdminPermissions {
       canTakeAttendance: canTakeAttendance ?? this.canTakeAttendance,
       canViewReports: canViewReports ?? this.canViewReports,
       canPrepareReminders: canPrepareReminders ?? this.canPrepareReminders,
+      canViewMemberChats: canViewMemberChats ?? this.canViewMemberChats,
+      canReplyToMemberChats:
+          canReplyToMemberChats ?? this.canReplyToMemberChats,
+      canSendChatBroadcast: canSendChatBroadcast ?? this.canSendChatBroadcast,
     );
   }
 }
@@ -119,6 +144,7 @@ class AppUser {
   final String name;
   final String mobileNumber;
   final String email;
+  final String vibhag; // 'A' | 'B'
   final String status;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -131,6 +157,7 @@ class AppUser {
     required this.name,
     required this.mobileNumber,
     required this.email,
+    this.vibhag = 'A',
     required this.status,
     this.createdAt,
     this.updatedAt,
@@ -146,6 +173,7 @@ class AppUser {
     Map<String, dynamic> data, {
     CoAdminPermissions? permissions,
   }) {
+    final rawVibhag = (data['vibhag'] as String? ?? 'A').toUpperCase();
     return AppUser(
       uid: data['id'] as String? ?? '',
       role: UserRole.fromString(data['role'] as String?),
@@ -153,6 +181,7 @@ class AppUser {
       name: data['name'] as String? ?? '',
       mobileNumber: data['mobile_number'] as String? ?? '',
       email: data['email'] as String? ?? '',
+      vibhag: rawVibhag == 'B' ? 'B' : 'A',
       status: data['status'] as String? ?? 'active',
       createdAt: data['created_at'] != null
           ? DateTime.tryParse(data['created_at'].toString())

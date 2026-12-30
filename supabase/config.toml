@@ -1,0 +1,4 @@
+project_id = "hrvjhruffwjpnejbptgm"
+
+[functions.process-scheduled-chats]
+verify_jwt = true

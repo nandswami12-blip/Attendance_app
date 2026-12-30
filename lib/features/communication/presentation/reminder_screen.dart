@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/data_translator.dart';
 import '../../../core/l10n/locale_controller.dart';
 import '../../../core/widgets/app_ui.dart';
 import '../../events/domain/event_model.dart';
@@ -244,7 +245,11 @@ class _ReminderScreenState extends ConsumerState<ReminderScreen> {
                             title: Row(
                               children: [
                                 Expanded(
-                                  child: Text('${m.memberNumber}. ${m.fullName}'),
+                                  child: TranslatedText(
+                                    m.fullName,
+                                    isPersonName: true,
+                                    prefix: '${m.memberNumber}. ',
+                                  ),
                                 ),
                                 if (hasConsent)
                                   const Icon(Icons.verified,

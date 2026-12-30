@@ -1414,6 +1414,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pending'**
   String get consentPending;
+
+  /// No description provided for @chatTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Private Chat'**
+  String get chatTitle;
+
+  /// No description provided for @chatInboxTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Member Chats'**
+  String get chatInboxTitle;
+
+  /// No description provided for @chatWithMandal.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat with Mandal'**
+  String get chatWithMandal;
+
+  /// No description provided for @chatEmptyInbox.
+  ///
+  /// In en, this message translates to:
+  /// **'No conversations yet'**
+  String get chatEmptyInbox;
+
+  /// No description provided for @chatEmptyMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'No messages yet. Say Jay Swaminarayan!'**
+  String get chatEmptyMessages;
+
+  /// No description provided for @chatSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by member name or number...'**
+  String get chatSearchHint;
+
+  /// No description provided for @chatTypeMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a message...'**
+  String get chatTypeMessage;
+
+  /// No description provided for @chatSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get chatSend;
+
+  /// No description provided for @chatSendFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to send message'**
+  String get chatSendFailed;
+
+  /// No description provided for @chatReadOnlyNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'View-only access. You do not have permission to reply.'**
+  String get chatReadOnlyNotice;
+
+  /// No description provided for @chatBroadcastTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Broadcast Message'**
+  String get chatBroadcastTitle;
+
+  /// No description provided for @chatBroadcastSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent privately to each member\'s 1-to-1 chat'**
+  String get chatBroadcastSubtitle;
+
+  /// No description provided for @chatBroadcastTitleOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Title (Optional)'**
+  String get chatBroadcastTitleOptional;
+
+  /// No description provided for @chatBroadcastMessageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get chatBroadcastMessageLabel;
+
+  /// No description provided for @chatBroadcastAllActive.
+  ///
+  /// In en, this message translates to:
+  /// **'All Active Members'**
+  String get chatBroadcastAllActive;
+
+  /// No description provided for @chatBroadcastSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected Members'**
+  String get chatBroadcastSelected;
+
+  /// No description provided for @chatBroadcastConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm Broadcast'**
+  String get chatBroadcastConfirmTitle;
+
+  /// No description provided for @chatBroadcastConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Send this private message to {count} active member(s)?'**
+  String chatBroadcastConfirmBody(int count);
+
+  /// No description provided for @chatBroadcastSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Broadcast sent to {count} member(s)'**
+  String chatBroadcastSent(int count);
+
+  /// No description provided for @chatNewConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Chat'**
+  String get chatNewConversation;
+
+  /// No description provided for @chatSelectMember.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Member'**
+  String get chatSelectMember;
+
+  /// No description provided for @chatBroadcastBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Broadcast'**
+  String get chatBroadcastBadge;
+
+  /// No description provided for @chatEventBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Event'**
+  String get chatEventBadge;
+
+  /// No description provided for @chatReminderBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder'**
+  String get chatReminderBadge;
+
+  /// No description provided for @permViewMemberChats.
+  ///
+  /// In en, this message translates to:
+  /// **'View Member Chats'**
+  String get permViewMemberChats;
+
+  /// No description provided for @permReplyToMemberChats.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply to Member Chats'**
+  String get permReplyToMemberChats;
+
+  /// No description provided for @permSendChatBroadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Send Chat Broadcast'**
+  String get permSendChatBroadcast;
+
+  /// No description provided for @pushNotificationsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Push Notifications'**
+  String get pushNotificationsTitle;
+
+  /// No description provided for @pushStatusGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled — you will receive event and chat alerts'**
+  String get pushStatusGranted;
+
+  /// No description provided for @pushStatusDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied — enable notifications in device settings'**
+  String get pushStatusDenied;
+
+  /// No description provided for @pushStatusDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications not enabled yet'**
+  String get pushStatusDisabled;
+
+  /// No description provided for @pushStatusUnconfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'Push service not configured on this build'**
+  String get pushStatusUnconfigured;
+
+  /// No description provided for @enableNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Notifications'**
+  String get enableNotifications;
 }
 
 class _AppLocalizationsDelegate

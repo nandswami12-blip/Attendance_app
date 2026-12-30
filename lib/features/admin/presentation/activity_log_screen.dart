@@ -86,10 +86,14 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: selected ? AppColors.primaryMaroon : AppColors.surfaceWhite,
+            color: selected
+                ? AppColors.primaryMaroon
+                : AppColors.cardBg(context),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: selected ? AppColors.primaryMaroon : AppColors.goldBorder,
+              color: selected
+                  ? AppColors.goldBright
+                  : AppColors.cardBorder(context),
             ),
           ),
           child: Text(
@@ -97,7 +101,7 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.textPrimary,
+              color: selected ? Colors.white : AppColors.textMain(context),
             ),
           ),
         ),
@@ -168,6 +172,7 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isGu = l10n.localeName == 'gu';
 
     if (!SupabaseConfig.isConfigured) {
       return Scaffold(
@@ -190,7 +195,9 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
               controller: _searchCtrl,
               onChanged: (v) => setState(() => _searchQuery = v.trim()),
               decoration: InputDecoration(
-                hintText: 'Search action, role, or reason...',
+                hintText: isGu
+                    ? 'કાર્ય, ભૂમિકા કે કારણ દ્વારા શોધો...'
+                    : 'Search action, role, or reason...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
@@ -213,18 +220,30 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
                 _catPill(_LogCategory.members, l10n.members),
                 _catPill(_LogCategory.events, l10n.events),
                 _catPill(_LogCategory.attendance, l10n.attendance),
-                _catPill(_LogCategory.security, 'Security'),
-                _catPill(_LogCategory.backup, 'Backup'),
+                _catPill(_LogCategory.security, isGu ? 'સુરક્ષા' : 'Security'),
+                _catPill(_LogCategory.backup, isGu ? 'બેકઅપ' : 'Backup'),
               ],
             ),
           ),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: Supabase.instance.client
-                  .from('activity_logs')
-                  .stream(primaryKey: ['id'])
-                  .order('timestamp', ascending: false)
-                  .limit(150),
+              stream: resilientRealtimeStream(
+                () => Supabase.instance.client
+                    .from('activity_logs')
+                    .stream(primaryKey: ['id'])
+                    .order('timestamp', ascending: false)
+                    .limit(150),
+                restFallback: () async {
+                  final rows = await SupabaseConfig.runWithAuthRetry(
+                    () => Supabase.instance.client
+                        .from('activity_logs')
+                        .select()
+                        .order('timestamp', ascending: false)
+                        .limit(150),
+                  );
+                  return List<Map<String, dynamic>>.from(rows as List);
+                },
+              ),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -283,7 +302,7 @@ class _ActivityLogScreenState extends ConsumerState<ActivityLogScreen> {
                       final ts =
                           tsRaw != null ? DateTime.tryParse(tsRaw) : null;
                       final dateStr = ts != null
-                          ? DateFormat('yyyy-MM-dd HH:mm').format(ts.toLocal())
+                          ? DateFormat('dd MMM yyyy • hh:mm a').format(ts.toLocal())
                           : '';
                       final color = _actionColor(action);
 

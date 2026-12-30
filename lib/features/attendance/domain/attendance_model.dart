@@ -43,6 +43,7 @@ class AttendanceRecord {
   final String memberName;
   final AttendanceStatus status;
   final AttendanceType? attendanceType;
+  final String vibhag; // 'A' | 'B'
   final String markedBy;
   final DateTime? markedAt;
   final String? updatedBy;
@@ -59,6 +60,7 @@ class AttendanceRecord {
     required this.memberName,
     required this.status,
     this.attendanceType,
+    this.vibhag = 'A',
     required this.markedBy,
     this.markedAt,
     this.updatedBy,
@@ -68,6 +70,7 @@ class AttendanceRecord {
 
   factory AttendanceRecord.fromMap(Map<String, dynamic> data) {
     final status = AttendanceStatus.fromString(data['status'] as String?);
+    final rawVibhag = (data['vibhag'] as String? ?? 'A').toUpperCase();
     return AttendanceRecord(
       id: data['id'] as String? ?? '',
       eventId: data['event_id'] as String? ?? '',
@@ -80,6 +83,7 @@ class AttendanceRecord {
       attendanceType: status == AttendanceStatus.present
           ? AttendanceType.fromString(data['attendance_type'] as String?)
           : null,
+      vibhag: rawVibhag == 'B' ? 'B' : 'A',
       markedBy: data['marked_by'] as String? ?? '',
       markedAt: data['marked_at'] != null
           ? DateTime.tryParse(data['marked_at'].toString())

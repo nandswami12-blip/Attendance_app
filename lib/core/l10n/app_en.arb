@@ -219,5 +219,52 @@
   "missedCount": "Missed",
   "yourAttendance": "Your Attendance",
   "aboutMandal": "About Mandal",
-  "consentPending": "Pending"
+  "consentPending": "Pending",
+  "chatTitle": "Private Chat",
+  "chatInboxTitle": "Member Chats",
+  "chatWithMandal": "Chat with Mandal",
+  "chatEmptyInbox": "No conversations yet",
+  "chatEmptyMessages": "No messages yet. Say Jay Swaminarayan!",
+  "chatSearchHint": "Search by member name or number...",
+  "chatTypeMessage": "Type a message...",
+  "chatSend": "Send",
+  "chatSendFailed": "Failed to send message",
+  "chatReadOnlyNotice": "View-only access. You do not have permission to reply.",
+  "chatBroadcastTitle": "Broadcast Message",
+  "chatBroadcastSubtitle": "Sent privately to each member's 1-to-1 chat",
+  "chatBroadcastTitleOptional": "Title (Optional)",
+  "chatBroadcastMessageLabel": "Message",
+  "chatBroadcastAllActive": "All Active Members",
+  "chatBroadcastSelected": "Selected Members",
+  "chatBroadcastConfirmTitle": "Confirm Broadcast",
+  "chatBroadcastConfirmBody": "Send this private message to {count} active member(s)?",
+  "@chatBroadcastConfirmBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatBroadcastSent": "Broadcast sent to {count} member(s)",
+  "@chatBroadcastSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatNewConversation": "Start Chat",
+  "chatSelectMember": "Select Member",
+  "chatBroadcastBadge": "Broadcast",
+  "chatEventBadge": "Event",
+  "chatReminderBadge": "Reminder",
+  "permViewMemberChats": "View Member Chats",
+  "permReplyToMemberChats": "Reply to Member Chats",
+  "permSendChatBroadcast": "Send Chat Broadcast",
+  "pushNotificationsTitle": "Push Notifications",
+  "pushStatusGranted": "Enabled — you will receive event and chat alerts",
+  "pushStatusDenied": "Permission denied — enable notifications in device settings",
+  "pushStatusDisabled": "Notifications not enabled yet",
+  "pushStatusUnconfigured": "Push service not configured on this build",
+  "enableNotifications": "Enable Notifications"
 }

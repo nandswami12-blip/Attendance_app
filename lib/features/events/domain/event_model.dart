@@ -49,6 +49,8 @@ class MandalEvent {
   final String description;
   final EventStatus status;
   final EventAttendanceStatus attendanceStatus;
+  final String vibhag; // 'A' | 'B'
+  final String bannerUrl;
   final String createdBy;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -62,12 +64,18 @@ class MandalEvent {
     required this.description,
     required this.status,
     required this.attendanceStatus,
+    this.vibhag = 'A',
+    this.bannerUrl = '',
     required this.createdBy,
     this.createdAt,
     this.updatedAt,
   });
 
+  String? get displayBannerUrl =>
+      bannerUrl.trim().isNotEmpty ? bannerUrl.trim() : null;
+
   factory MandalEvent.fromMap(Map<String, dynamic> data) {
+    final rawVibhag = (data['vibhag'] as String? ?? 'A').toUpperCase();
     return MandalEvent(
       id: data['id'] as String? ?? '',
       name: data['name'] as String? ?? '',
@@ -79,6 +87,8 @@ class MandalEvent {
       attendanceStatus: EventAttendanceStatus.fromString(
         data['attendance_status'] as String?,
       ),
+      vibhag: rawVibhag == 'B' ? 'B' : 'A',
+      bannerUrl: data['banner_url'] as String? ?? '',
       createdBy: data['created_by'] as String? ?? '',
       createdAt: data['created_at'] != null
           ? DateTime.tryParse(data['created_at'].toString())

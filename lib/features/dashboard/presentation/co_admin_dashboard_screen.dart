@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nand_kishor_mandal_loyadham/core/l10n/app_localizations.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/data_translator.dart';
 import '../../../core/models/app_user.dart';
+import '../../../core/services/app_update_service.dart';
+import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/app_magic.dart';
 import '../../../core/widgets/app_ui.dart';
 import '../../../core/widgets/language_toggle_pill.dart';
 import '../../../core/widgets/mandal_logo.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../chat/data/chat_providers.dart';
 import '../../events/data/event_repository.dart';
 import '../../events/domain/event_model.dart';
+import '../../members/data/member_repository.dart';
+import 'widgets/birthday_and_notice_widgets.dart';
 
 class CoAdminDashboardScreen extends ConsumerStatefulWidget {
   const CoAdminDashboardScreen({super.key});
@@ -23,20 +31,29 @@ class _CoAdminDashboardScreenState
     extends ConsumerState<CoAdminDashboardScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  String _countdownLabel(String dateStr) {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateService.checkOnce(context);
+    });
+  }
+
+  String _countdownLabel(String dateStr, {required bool isGu}) {
     final dt = DateTime.tryParse(dateStr);
     if (dt == null) return '';
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final target = DateTime(dt.year, dt.month, dt.day);
     final diff = target.difference(today).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Tomorrow';
-    if (diff > 1) return 'In $diff days';
+    if (diff == 0) return isGu ? 'આજે' : 'Today';
+    if (diff == 1) return isGu ? 'આવતીકાલે' : 'Tomorrow';
+    if (diff > 1) return isGu ? '$diff દિવસમાં' : 'In $diff days';
     return '';
   }
 
   Future<void> _onRefresh() async {
+    HapticFeedback.mediumImpact();
     ref.invalidate(eventsStreamProvider);
     await Future<void>.delayed(const Duration(milliseconds: 500));
   }
@@ -50,7 +67,9 @@ class _CoAdminDashboardScreenState
     final upcoming =
         events.where((e) => e.status == EventStatus.planned).toList();
     final nextEvent = upcoming.isNotEmpty ? upcoming.first : null;
-    final countdown = nextEvent != null ? _countdownLabel(nextEvent.date) : '';
+    final countdown = nextEvent != null
+        ? _countdownLabel(nextEvent.date, isGu: l10n.localeName == 'gu')
+        : '';
 
     final permittedTiles = <Widget>[];
     if (perms.canTakeAttendance) {
@@ -68,7 +87,7 @@ class _CoAdminDashboardScreenState
         ActionGridTile(
           icon: Icons.calendar_month_outlined,
           label: l10n.events,
-          color: AppColors.primaryMaroon,
+          color: AppColors.secondarySaffron,
           onTap: () => context.push('/events'),
         ),
       );
@@ -78,7 +97,7 @@ class _CoAdminDashboardScreenState
         ActionGridTile(
           icon: Icons.groups_outlined,
           label: l10n.members,
-          color: AppColors.primaryMaroon,
+          color: AppColors.royalEmerald,
           onTap: () => context.push('/members'),
         ),
       );
@@ -88,7 +107,7 @@ class _CoAdminDashboardScreenState
         ActionGridTile(
           icon: Icons.bar_chart_rounded,
           label: l10n.reports,
-          color: AppColors.primaryMaroon,
+          color: AppColors.royalSapphire,
           onTap: () => context.push('/reports'),
         ),
       );
@@ -103,6 +122,74 @@ class _CoAdminDashboardScreenState
         ),
       );
     }
+    if (perms.canViewMemberChats || perms.canReplyToMemberChats) {
+      final unread = ref.watch(totalUnreadChatCountProvider);
+      permittedTiles.add(
+        ActionGridTile(
+          icon: Icons.forum_outlined,
+          label: unread > 0
+              ? '${l10n.chatInboxTitle} ($unread)'
+              : l10n.chatInboxTitle,
+          color: AppColors.primaryMaroon,
+          onTap: () => context.push('/chat'),
+        ),
+      );
+    } else if (perms.canSendChatBroadcast) {
+      permittedTiles.add(
+        ActionGridTile(
+          icon: Icons.campaign_outlined,
+          label: l10n.chatBroadcastTitle,
+          color: AppColors.primaryMaroon,
+          onTap: () => context.push('/chat/broadcast'),
+        ),
+      );
+    }
+    if (user?.memberId != null && user!.memberId!.isNotEmpty) {
+      final adminUnread = ref.watch(myAdminChatUnreadCountProvider);
+      final isGu = l10n.localeName == 'gu';
+      permittedTiles.add(
+        ActionGridTile(
+          icon: Icons.support_agent_rounded,
+          label: adminUnread > 0
+              ? '${isGu ? 'એડમિન ચેટ' : 'Admin Chat'} ($adminUnread)'
+              : (isGu ? 'એડમિન ચેટ' : 'Admin Chat'),
+          color: AppColors.royalSapphire,
+          onTap: () => context.push('/my-chat'),
+        ),
+      );
+      permittedTiles.add(
+        ActionGridTile(
+          icon: Icons.qr_code_scanner_rounded,
+          label: isGu ? 'QR સ્કેન હાજરી' : 'Scan QR',
+          color: AppColors.primaryMaroon,
+          onTap: () => context.push('/scan-attendance'),
+        ),
+      );
+      permittedTiles.add(
+        ActionGridTile(
+          icon: Icons.fact_check_outlined,
+          label: l10n.myAttendance,
+          color: AppColors.primaryMaroon,
+          onTap: () => context.push('/my-attendance'),
+        ),
+      );
+    }
+    permittedTiles.add(
+      ActionGridTile(
+        icon: Icons.volunteer_activism_outlined,
+        label: l10n.localeName == 'gu' ? 'સેવા વ્યવસ્થા' : 'Seva Roster',
+        color: AppColors.primaryMaroon,
+        onTap: () => context.push('/seva'),
+      ),
+    );
+    permittedTiles.add(
+      ActionGridTile(
+        icon: Icons.auto_stories_rounded,
+        label: l10n.localeName == 'gu' ? 'નિયમ ડાયરી' : 'Niyam Diary',
+        color: AppColors.royalEmerald,
+        onTap: () => context.push('/niyam-diary'),
+      ),
+    );
     permittedTiles.add(
       ActionGridTile(
         icon: Icons.settings_outlined,
@@ -115,57 +202,26 @@ class _CoAdminDashboardScreenState
     return Scaffold(
       key: _scaffoldKey,
       drawer: Drawer(
-        backgroundColor: AppColors.backgroundWarm,
+        backgroundColor: AppColors.canvasBg(context),
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            DrawerHeader(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.primaryMaroon, AppColors.primaryDarkMaroon],
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  const MandalLogo(size: 56, showBorder: false),
-                  const SizedBox(height: 10),
-                  Text(
-                    user?.name ?? l10n.roleCoAdmin,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Text(
-                    l10n.roleCoAdmin,
-                    style: const TextStyle(
-                      color: AppColors.accentGold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
+            RoyalDrawerHeader(
+              name: user?.name ?? l10n.roleCoAdmin,
+              roleLabel: l10n.roleCoAdmin,
+              logo: const MandalLogo(size: 58, showBorder: false),
             ),
-            ListTile(
-              leading: const Icon(Icons.settings_outlined),
-              title: Text(l10n.settings),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/settings');
-              },
-            ),
-            const Divider(),
+            const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Text(
                 l10n.permissions,
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
-                  color: AppColors.primaryMaroon,
+                  color: AppColors.isDark(context)
+                      ? AppColors.goldLight
+                      : AppColors.primaryMaroon,
                 ),
               ),
             ),
@@ -191,39 +247,32 @@ class _CoAdminDashboardScreenState
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Container(
-            color: AppColors.primaryMaroon,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.menu, color: Colors.white),
-                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                    ),
-                    Expanded(
-                      child: Text(
-                        l10n.appTitle,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
-                    const NotificationBellButton(),
-                  ],
-                ),
+      body: RoyalBackgroundCanvas(
+        child: Column(
+          children: [
+            CurvedMaroonHeader(
+              title: l10n.appTitle,
+              leading: GoldMedallionIconButton(
+                icon: Icons.menu_rounded,
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
               ),
+              actions: [
+                GoldMedallionIconButton(
+                  icon: AppColors.isDark(context)
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_outlined,
+                  tooltip: l10n.localeName == 'gu'
+                      ? 'લાઇટ / ડાર્ક થીમ'
+                      : 'Light / Dark Theme',
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(themeControllerProvider.notifier).toggle();
+                  },
+                ),
+                const SizedBox(width: 6),
+                const NotificationBellButton(),
+              ],
             ),
-          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: _onRefresh,
@@ -239,62 +288,144 @@ class _CoAdminDashboardScreenState
                     ),
                   ),
                   if (nextEvent != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
+                    MagicEntrance(
+                      index: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: Container(
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.accentGold.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
+                          color: AppColors.surfaceWhite,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: const Color(0xFFEAEAEF),
+                            width: 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.045),
+                              offset: const Offset(0, 6),
+                              blurRadius: 18,
+                            ),
+                          ],
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.campaign_outlined,
-                              size: 16,
-                              color: AppColors.primaryMaroon,
-                            ),
+                            const MagicPulseDot(),
                             const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '${nextEvent.name}: ${nextEvent.date} • ${nextEvent.time} (${nextEvent.venue})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.textPrimary,
-                                ),
+                            Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryMaroon
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.event_available_rounded,
+                                size: 18,
+                                color: AppColors.primaryMaroon,
                               ),
                             ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  TranslatedText(
+                                    nextEvent.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textMain(context),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${nextEvent.date} • ${nextEvent.time} (${nextEvent.venue})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (countdown.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryMaroon
+                                      .withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  countdown,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryMaroon,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
                     ),
+                    ),
+                  MagicEntrance(
+                    index: 1,
+                    child: DailyNoticeCard(
+                      canEdit: perms.canCreateEvent || perms.canEditEvent,
+                    ),
+                  ),
+                  Builder(
+                    builder: (context) {
+                      final allMembers =
+                          ref.watch(membersStreamProvider).valueOrNull ??
+                              const [];
+                      final myVibhag = user?.vibhag == 'B' ? 'B' : 'A';
+                      final vibhagActiveMembers = allMembers
+                          .where((m) => m.isActive && m.vibhag == myVibhag)
+                          .toList();
+                      return Column(
+                        children: [
+                          TodayBirthdaysCard(
+                            activeMembers: vibhagActiveMembers,
+                          ),
+                          TomorrowBirthdaysCard(
+                            activeMembers: vibhagActiveMembers,
+                          ),
+                          MonthlyBirthdaysQuickCard(
+                            activeMembers: vibhagActiveMembers,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: GridView.count(
-                      crossAxisCount: 3,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
+                      crossAxisCount: AppResponsive.dashboardColumns(context),
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      childAspectRatio: 1.02,
+                      childAspectRatio:
+                          AppResponsive.dashboardAspectRatio(context),
                       children: permittedTiles,
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryMaroon,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.accentGold, width: 1.2),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    child: RoyalFiligreeCard(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
                       child: Column(
                         children: [
                           Row(
@@ -302,10 +433,10 @@ class _CoAdminDashboardScreenState
                             children: [
                               Text(
                                 l10n.upcomingEvents,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
+                                style: TextStyle(
+                                  color: AppColors.textMain(context),
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                               if (countdown.isNotEmpty) ...[
@@ -313,16 +444,17 @@ class _CoAdminDashboardScreenState
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
-                                    vertical: 2,
+                                    vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.accentGold,
+                                    color: AppColors.primaryMaroon
+                                        .withValues(alpha: 0.10),
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
                                     countdown,
                                     style: const TextStyle(
-                                      color: AppColors.primaryDarkMaroon,
+                                      color: AppColors.primaryMaroon,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -334,7 +466,7 @@ class _CoAdminDashboardScreenState
                           const SizedBox(height: 8),
                           Container(
                             decoration: BoxDecoration(
-                              color: AppColors.surfaceWhite,
+                              color: AppColors.backgroundWarm,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: ListTile(
@@ -367,6 +499,7 @@ class _CoAdminDashboardScreenState
             ),
           ),
         ],
+      ),
       ),
     );
   }
